@@ -1,0 +1,384 @@
+use wayland_client::{
+    Connection, Dispatch, Proxy, QueueHandle, WEnum,
+    protocol::{
+        wl_buffer::{self, WlBuffer},
+        wl_callback::{self, WlCallback},
+        wl_compositor::WlCompositor,
+        wl_output::{self, WlOutput},
+        wl_registry::{self, WlRegistry},
+        wl_shm::{self, WlShm},
+        wl_shm_pool::WlShmPool,
+        wl_surface::WlSurface,
+    },
+};
+
+use wayland_protocols_wlr::layer_shell::v1::client::{
+    zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1},
+    zwlr_layer_surface_v1::{self, Anchor, ZwlrLayerSurfaceV1},
+};
+
+use crate::output::Output;
+use crate::state::AppState;
+use crate::{
+    AppResult,
+    wallpaper::{WallpaperId, WallpaperSurface},
+};
+
+wayland_client::delegate_noop!(AppState: ignore WlCompositor);
+wayland_client::delegate_noop!(AppState: ignore WlSurface);
+wayland_client::delegate_noop!(AppState: ignore ZwlrLayerShellV1);
+wayland_client::delegate_noop!(AppState: ignore WlShmPool);
+
+fn init_surface(
+    compositor: &WlCompositor,
+    layer_shell: &ZwlrLayerShellV1,
+    output: &WlOutput,
+    wallpaper: &mut WallpaperSurface,
+    qhandle: &QueueHandle<AppState>,
+) {
+    let surface = compositor.create_surface(qhandle, ());
+
+    let layer_surface = layer_shell.get_layer_surface(
+        &surface,
+        Some(output),
+        Layer::Background,
+        String::from("rustwall"),
+        qhandle,
+        wallpaper.id,
+    );
+
+    layer_surface.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
+
+    layer_surface.set_size(0, 0);
+    layer_surface.set_exclusive_zone(-1);
+
+    surface.commit();
+
+    wallpaper.surface = Some(surface);
+    wallpaper.layer_surface = Some(layer_surface);
+}
+
+pub(crate) fn init_surfaces(
+    state: &mut AppState,
+    qhandle: &QueueHandle<AppState>,
+) -> AppResult<()> {
+    let compositor = state.compositor.as_ref().expect("Compositor unavailable");
+
+    let layer_shell = state.layer_shell.as_ref().expect("Layer shell unavailable");
+
+    let mut next_id = 0u64;
+
+    for output in &state.outputs {
+        if !output.ready {
+            continue;
+        }
+
+        if let Some(target) = state.target_output.as_deref()
+            && output.name.as_deref() != Some(target)
+        {
+            continue;
+        }
+
+        let id = WallpaperId(next_id);
+        next_id += 1;
+
+        let mut wallpaper = WallpaperSurface::new(id);
+
+        init_surface(
+            compositor,
+            layer_shell,
+            &output.proxy,
+            &mut wallpaper,
+            qhandle,
+        );
+
+        println!(
+            "Created {:?} for {}",
+            id,
+            output.name.as_deref().unwrap_or("Unknown"),
+        );
+
+        state.wallpapers.push(wallpaper);
+    }
+
+    if state.wallpapers.is_empty() {
+        return Err(match &state.target_output {
+            Some(name) => format!("Output not found: {name}"),
+            None => String::from("No available outputs"),
+        }
+        .into());
+    }
+
+    Ok(())
+}
+
+impl Dispatch<WlRegistry, ()> for AppState {
+    fn event(
+        state: &mut Self,
+        registry: &WlRegistry,
+        event: wl_registry::Event,
+        _data: &(),
+        _conn: &Connection,
+        qhandle: &QueueHandle<Self>,
+    ) {
+        match event {
+            wl_registry::Event::Global {
+                name,
+                interface,
+                version,
+            } => match interface.as_str() {
+                "wl_compositor" => {
+                    let client_version = WlCompositor::interface().version;
+                    let bind_version = version.min(client_version);
+
+                    let compositor: WlCompositor = registry
+                        .send_constructor(
+                            wl_registry::Request::Bind {
+                                name,
+                                id: (WlCompositor::interface(), bind_version),
+                            },
+                            qhandle.make_data::<WlCompositor, _>(()),
+                        )
+                        .expect("Impossible de binder wl_compositor");
+
+                    state.compositor = Some(compositor);
+                    println!("Binding wl_compositor OK (version {})", bind_version);
+                }
+
+                "zwlr_layer_shell_v1" => {
+                    let layer_shell_version = ZwlrLayerShellV1::interface().version;
+                    let bind_version = version.min(layer_shell_version);
+
+                    let layer_shell: ZwlrLayerShellV1 = registry
+                        .send_constructor(
+                            wl_registry::Request::Bind {
+                                name,
+                                id: (ZwlrLayerShellV1::interface(), bind_version),
+                            },
+                            qhandle.make_data::<ZwlrLayerShellV1, _>(()),
+                        )
+                        .expect("Impossible de binder zwlr_layer_shell_v1");
+
+                    state.layer_shell = Some(layer_shell);
+                    println!("Binding zwlr_layer_shell_v1 OK (version {})", bind_version);
+                }
+
+                "wl_shm" => {
+                    let client_version = WlShm::interface().version;
+                    let bind_version = version.min(client_version);
+
+                    let shm: WlShm = registry
+                        .send_constructor(
+                            wl_registry::Request::Bind {
+                                name,
+                                id: (WlShm::interface(), bind_version),
+                            },
+                            qhandle.make_data::<WlShm, _>(()),
+                        )
+                        .expect("Impossible de binder wl_shm");
+
+                    state.shm = Some(shm);
+                    println!("Binding wl_shm OK (version {})", bind_version);
+                }
+
+                "wl_output" => {
+                    let bind_version = version.min(4);
+
+                    let output: WlOutput = registry
+                        .send_constructor(
+                            wl_registry::Request::Bind {
+                                name,
+                                id: (WlOutput::interface(), bind_version),
+                            },
+                            qhandle.make_data::<WlOutput, _>(()),
+                        )
+                        .expect("Failed to bind output.");
+
+                    println!(
+                        "Output discovered: global={}, version={}",
+                        name, bind_version
+                    );
+
+                    state.outputs.push(Output::new(name, output));
+                }
+
+                _ => {}
+            },
+            wl_registry::Event::GlobalRemove { name } => {
+                println!("global supprimé : {}", name);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ZwlrLayerSurfaceV1, WallpaperId> for AppState {
+    fn event(
+        state: &mut Self,
+        proxy: &ZwlrLayerSurfaceV1,
+        event: zwlr_layer_surface_v1::Event,
+        data: &WallpaperId,
+        _conn: &Connection,
+        _qhandle: &QueueHandle<Self>,
+    ) {
+        let Some(wallpaper) = state.wallpaper_mut(*data) else {
+            return;
+        };
+
+        match event {
+            zwlr_layer_surface_v1::Event::Configure {
+                serial,
+                width,
+                height,
+            } => {
+                println!(
+                    "Configure {:?} : {}x{} (serial {})",
+                    data, width, height, serial
+                );
+
+                wallpaper.width = width;
+                wallpaper.height = height;
+                proxy.ack_configure(serial);
+            }
+            zwlr_layer_surface_v1::Event::Closed => {
+                state.running = false;
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlShm, ()> for AppState {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlShm,
+        event: <WlShm as Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qhandle: &QueueHandle<Self>,
+    ) {
+        if let wl_shm::Event::Format { format } = event {
+            println!("Available format : {:?}", format);
+        }
+    }
+}
+
+impl Dispatch<WlBuffer, WallpaperId> for AppState {
+    fn event(
+        state: &mut Self,
+        proxy: &WlBuffer,
+        event: wl_buffer::Event,
+        data: &WallpaperId,
+        _conn: &Connection,
+        _qhandle: &QueueHandle<Self>,
+    ) {
+        if let wl_buffer::Event::Release = event {
+            let Some(wallpaper) = state.wallpaper_mut(*data) else {
+                return;
+            };
+
+            for buffer in &mut wallpaper.buffers {
+                if &buffer.buffer == proxy {
+                    buffer.busy = false;
+                    break;
+                }
+            }
+        }
+    }
+}
+
+impl Dispatch<WlCallback, WallpaperId> for AppState {
+    fn event(
+        state: &mut Self,
+        _proxy: &WlCallback,
+        event: <WlCallback as Proxy>::Event,
+        data: &WallpaperId,
+        _conn: &Connection,
+        _qhandle: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            let Some(wallpaper) = state.wallpaper_mut(*data) else {
+                return;
+            };
+
+            wallpaper.frame_ready = true;
+        }
+    }
+}
+
+impl Dispatch<WlOutput, ()> for AppState {
+    fn event(
+        state: &mut Self,
+        proxy: &WlOutput,
+        event: wl_output::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qhandle: &QueueHandle<Self>,
+    ) {
+        let output = state
+            .outputs
+            .iter_mut()
+            .find(|output| &output.proxy == proxy);
+
+        let Some(output) = output else {
+            return;
+        };
+
+        match event {
+            wl_output::Event::Name { name } => {
+                output.name = Some(name);
+            }
+
+            wl_output::Event::Description { description } => {
+                output.description = Some(description);
+            }
+
+            wl_output::Event::Scale { factor } => {
+                output.scale = factor;
+            }
+
+            wl_output::Event::Mode {
+                flags,
+                width,
+                height,
+                refresh,
+            } => {
+                if let WEnum::Value(flags) = flags
+                    && flags.contains(wl_output::Mode::Current)
+                {
+                    output.width = width;
+                    output.height = height;
+                    output.refresh = refresh;
+                }
+            }
+
+            wl_output::Event::Geometry {
+                x, y, transform, ..
+            } => {
+                output.x = x;
+                output.y = y;
+
+                if let WEnum::Value(transform) = transform {
+                    output.transform = transform;
+                }
+            }
+
+            wl_output::Event::Done => {
+                output.ready = true;
+
+                let (width, height) = output.oriented_size();
+
+                println!(
+                    "Output ready: {} (global={}) | {}x{} @ {:.3} Hz",
+                    output.name.as_deref().unwrap_or("Unknown"),
+                    output.global_name,
+                    width,
+                    height,
+                    output.refresh_hz(),
+                );
+            }
+
+            _ => {}
+        }
+    }
+}
