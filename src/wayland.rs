@@ -58,7 +58,7 @@ fn init_surface(
     wallpaper.layer_surface = Some(layer_surface);
 }
 
-pub(crate) fn init_surfaces(
+pub(crate) fn sync_surfaces(
     state: &mut AppState,
     qhandle: &QueueHandle<AppState>,
 ) -> AppResult<()> {
@@ -69,6 +69,12 @@ pub(crate) fn init_surfaces(
         .filter(|output| match state.target_output.as_deref() {
             Some(target) => output.name.as_deref() == Some(target),
             None => true,
+        })
+        .filter(|output| {
+            !state
+                .wallpapers
+                .iter()
+                .any(|wallpaper| wallpaper.output_id == output.id && wallpaper.active)
         })
         .map(|output| (output.id, output.proxy.clone(), output.name.clone()))
         .collect();
@@ -98,16 +104,6 @@ pub(crate) fn init_surfaces(
         );
 
         state.wallpapers.push(wallpaper);
-    }
-
-    if state.wallpapers.is_empty() {
-        return Err(match &state.target_output {
-            Some(name) => {
-                format!("Output not found: {name}")
-            }
-            None => String::from("No available outputs"),
-        }
-        .into());
     }
 
     Ok(())

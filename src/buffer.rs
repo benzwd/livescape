@@ -12,7 +12,9 @@ use wayland_client::{
 };
 
 use crate::AppResult;
+use crate::renderer::init_gradient;
 use crate::state::AppState;
+use crate::stats::RenderStats;
 use crate::wallpaper::WallpaperSurface;
 
 pub(crate) struct RenderBuffer {
@@ -74,6 +76,31 @@ pub(crate) fn init_buffers(
     println!("Stride: {} bytes", stride);
     println!("Buffer size: {} bytes", buffer_size);
     println!("Pool size: {} bytes", pool_size);
+
+    Ok(())
+}
+
+pub(crate) fn init_pending_buffers(
+    state: &mut AppState,
+    qhandle: &QueueHandle<AppState>,
+) -> AppResult<()> {
+    let shm = state.shm.as_ref().expect("Shm unavailable");
+
+    for wallpaper in &mut state.wallpapers {
+        if !wallpaper.needs_buffers() {
+            continue;
+        }
+
+        init_buffers(shm, wallpaper, qhandle)?;
+
+        init_gradient(wallpaper, 0);
+        init_gradient(wallpaper, 1);
+
+        wallpaper.stats = RenderStats::new();
+        wallpaper.frame_ready = true;
+
+        println!("Wallpaper ready: {:?}", wallpaper.id);
+    }
 
     Ok(())
 }

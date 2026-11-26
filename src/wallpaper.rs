@@ -114,4 +114,12 @@ impl WallpaperSurface {
 
         println!("Destroyed {:?} ({:?})", self.id, self.output_id);
     }
+
+    pub(crate) fn needs_buffers(&self) -> bool {
+        self.active
+            && self.width > 0
+            && self.height > 0
+            && self.mmap.is_none()
+            && self.buffers.is_empty()
+    }
 }
