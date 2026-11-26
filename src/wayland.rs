@@ -17,7 +17,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_surface_v1::{self, Anchor, ZwlrLayerSurfaceV1},
 };
 
-use crate::output::Output;
+use crate::output::{Output, OutputId};
 use crate::state::AppState;
 use crate::{
     AppResult,
@@ -62,40 +62,39 @@ pub(crate) fn init_surfaces(
     state: &mut AppState,
     qhandle: &QueueHandle<AppState>,
 ) -> AppResult<()> {
-    let compositor = state.compositor.as_ref().expect("Compositor unavailable");
+    let selected_outputs: Vec<_> = state
+        .outputs
+        .iter()
+        .filter(|output| output.ready)
+        .filter(|output| match state.target_output.as_deref() {
+            Some(target) => output.name.as_deref() == Some(target),
+            None => true,
+        })
+        .map(|output| (output.id, output.proxy.clone(), output.name.clone()))
+        .collect();
 
-    let layer_shell = state.layer_shell.as_ref().expect("Layer shell unavailable");
+    for (output_id, output_proxy, output_name) in selected_outputs {
+        let id = state.allocate_wallpaper_id();
 
-    let mut next_id = 0u64;
+        let mut wallpaper = WallpaperSurface::new(id, output_id);
 
-    for output in &state.outputs {
-        if !output.ready {
-            continue;
-        }
+        let compositor = state.compositor.as_ref().expect("Compositor unavailable");
 
-        if let Some(target) = state.target_output.as_deref()
-            && output.name.as_deref() != Some(target)
-        {
-            continue;
-        }
-
-        let id = WallpaperId(next_id);
-        next_id += 1;
-
-        let mut wallpaper = WallpaperSurface::new(id);
+        let layer_shell = state.layer_shell.as_ref().expect("Layer shell unavailable");
 
         init_surface(
             compositor,
             layer_shell,
-            &output.proxy,
+            &output_proxy,
             &mut wallpaper,
             qhandle,
         );
 
         println!(
-            "Created {:?} for {}",
+            "Created {:?} for {} ({:?})",
             id,
-            output.name.as_deref().unwrap_or("Unknown"),
+            output_name.as_deref().unwrap_or("Unknown"),
+            wallpaper.output_id,
         );
 
         state.wallpapers.push(wallpaper);
@@ -103,7 +102,9 @@ pub(crate) fn init_surfaces(
 
     if state.wallpapers.is_empty() {
         return Err(match &state.target_output {
-            Some(name) => format!("Output not found: {name}"),
+            Some(name) => {
+                format!("Output not found: {name}")
+            }
             None => String::from("No available outputs"),
         }
         .into());
@@ -199,14 +200,16 @@ impl Dispatch<WlRegistry, ()> for AppState {
                         name, bind_version
                     );
 
-                    state.outputs.push(Output::new(name, output));
+                    state.outputs.push(Output::new(OutputId(name), output));
                 }
 
                 _ => {}
             },
+
             wl_registry::Event::GlobalRemove { name } => {
-                println!("global supprimé : {}", name);
+                state.remove_output(OutputId(name));
             }
+
             _ => {}
         }
     }
@@ -241,7 +244,9 @@ impl Dispatch<ZwlrLayerSurfaceV1, WallpaperId> for AppState {
                 proxy.ack_configure(serial);
             }
             zwlr_layer_surface_v1::Event::Closed => {
-                state.running = false;
+                println!("Layer surface closed: {:?}", wallpaper.id);
+
+                wallpaper.deactivate();
             }
             _ => {}
         }
@@ -301,7 +306,9 @@ impl Dispatch<WlCallback, WallpaperId> for AppState {
                 return;
             };
 
-            wallpaper.frame_ready = true;
+            if wallpaper.active {
+                wallpaper.frame_ready = true;
+            }
         }
     }
 }
@@ -371,7 +378,7 @@ impl Dispatch<WlOutput, ()> for AppState {
                 println!(
                     "Output ready: {} (global={}) | {}x{} @ {:.3} Hz",
                     output.name.as_deref().unwrap_or("Unknown"),
-                    output.global_name,
+                    output.id.0,
                     width,
                     height,
                     output.refresh_hz(),

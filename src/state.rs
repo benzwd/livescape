@@ -1,14 +1,17 @@
 use std::time::{Duration, Instant};
 
+use wayland_client::Proxy;
 use wayland_client::protocol::{wl_compositor::WlCompositor, wl_shm::WlShm};
 
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
 
 use crate::config::Config;
-use crate::output::Output;
+use crate::output::{Output, OutputId};
 use crate::wallpaper::{WallpaperId, WallpaperSurface};
 
 pub(crate) struct AppState {
+    next_wallpaper_id: u64,
+
     pub(crate) running: bool,
     pub(crate) compositor: Option<WlCompositor>,
     pub(crate) layer_shell: Option<ZwlrLayerShellV1>,
@@ -26,6 +29,8 @@ pub(crate) struct AppState {
 impl AppState {
     pub(crate) fn new(config: Config) -> Self {
         Self {
+            next_wallpaper_id: 0,
+
             running: true,
             compositor: None,
             layer_shell: None,
@@ -57,5 +62,51 @@ impl AppState {
         self.wallpapers
             .iter_mut()
             .find(|wallpaper| wallpaper.id == id)
+    }
+
+    pub(crate) fn allocate_wallpaper_id(&mut self) -> WallpaperId {
+        let id = WallpaperId(self.next_wallpaper_id);
+
+        self.next_wallpaper_id += 1;
+
+        id
+    }
+
+    pub(crate) fn remove_output(&mut self, id: OutputId) {
+        let index = self.outputs.iter().position(|output| output.id == id);
+
+        let Some(index) = index else {
+            return;
+        };
+
+        let output = self.outputs.remove(index);
+
+        println!(
+            "Output removed: {} ({:?})",
+            output.name.as_deref().unwrap_or("Unknown"),
+            output.id,
+        );
+
+        if output.proxy.version() >= 3 {
+            output.proxy.release();
+        }
+
+        for wallpaper in &mut self.wallpapers {
+            if wallpaper.output_id == id {
+                wallpaper.deactivate();
+            }
+        }
+    }
+
+    pub(crate) fn cleanup_inactive_wallpapers(&mut self) {
+        self.wallpapers.retain_mut(|wallpaper| {
+            if wallpaper.active {
+                true
+            } else {
+                wallpaper.destroy();
+
+                false
+            }
+        });
     }
 }

@@ -52,7 +52,7 @@ fn main() -> AppResult<()> {
         && state
             .wallpapers
             .iter()
-            .any(|wallpaper| wallpaper.width == 0 || wallpaper.height == 0)
+            .any(|wallpaper| wallpaper.active && (wallpaper.width == 0 || wallpaper.height == 0))
     {
         event_queue.blocking_dispatch(&mut state)?;
     }
@@ -64,6 +64,10 @@ fn main() -> AppResult<()> {
     let shm = state.shm.as_ref().expect("Shm unavailable.");
 
     for wallpaper in &mut state.wallpapers {
+        if !wallpaper.active {
+            continue;
+        }
+
         init_buffers(shm, wallpaper, &qhandle)?;
 
         init_gradient(wallpaper, 0);
@@ -73,6 +77,10 @@ fn main() -> AppResult<()> {
     state.start_time = Instant::now();
 
     for wallpaper in &mut state.wallpapers {
+        if !wallpaper.active {
+            continue;
+        }
+
         wallpaper.stats = RenderStats::new();
         wallpaper.frame_ready = true;
     }
@@ -82,12 +90,20 @@ fn main() -> AppResult<()> {
     wayland_source.insert(event_loop.handle())?;
 
     while state.running {
+        state.cleanup_inactive_wallpapers();
+
         render_all(&mut state, &qhandle);
 
         let timeout = scheduler::next_timeout(&state);
 
         event_loop.dispatch(timeout, &mut state)?;
     }
+
+    for wallpaper in &mut state.wallpapers {
+        wallpaper.destroy();
+    }
+
+    state.wallpapers.clear();
 
     Ok(())
 }

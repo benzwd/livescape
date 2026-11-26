@@ -1,7 +1,10 @@
 use wayland_client::protocol::wl_output::{Transform, WlOutput};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OutputId(pub(crate) u32);
+
 pub(crate) struct Output {
-    pub(crate) global_name: u32,
+    pub(crate) id: OutputId,
     pub(crate) proxy: WlOutput,
 
     pub(crate) name: Option<String>,
@@ -21,9 +24,9 @@ pub(crate) struct Output {
 }
 
 impl Output {
-    pub(crate) fn new(global_name: u32, proxy: WlOutput) -> Self {
+    pub(crate) fn new(id: OutputId, proxy: WlOutput) -> Self {
         Self {
-            global_name,
+            id,
             proxy,
 
             name: None,
