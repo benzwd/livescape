@@ -6,8 +6,8 @@ use crate::state::AppState;
 use crate::wallpaper::{WallpaperId, WallpaperSurface};
 
 pub(crate) fn init_gradient(wallpaper: &mut WallpaperSurface, index: usize) {
-    let width = wallpaper.width as usize;
-    let height = wallpaper.height as usize;
+    let width = wallpaper.buffer_width as usize;
+    let height = wallpaper.buffer_height as usize;
     let stride = wallpaper.stride;
 
     let buffer = &wallpaper.buffers[index];
@@ -96,9 +96,16 @@ pub(crate) fn render_frame(state: &mut AppState, qhandle: &QueueHandle<AppState>
 
     let buffer = &mut wallpaper.buffers[index];
 
+    surface.set_buffer_scale(wallpaper.scale);
+
     surface.attach(Some(&buffer.buffer), 0, 0);
 
-    surface.damage_buffer(0, 0, wallpaper.width as i32, wallpaper.height as i32);
+    surface.damage_buffer(
+        0,
+        0,
+        wallpaper.buffer_width as i32,
+        wallpaper.buffer_height as i32,
+    );
 
     buffer.busy = true;
     wallpaper.frame_ready = false;

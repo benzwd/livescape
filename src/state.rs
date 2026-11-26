@@ -109,4 +109,22 @@ impl AppState {
             }
         });
     }
+
+    pub(crate) fn update_output_scale(&mut self, output_id: OutputId, scale: i32) {
+        let scale = scale.max(1);
+
+        for wallpaper in &mut self.wallpapers {
+            if !wallpaper.active {
+                continue;
+            }
+
+            if wallpaper.output_id != output_id {
+                continue;
+            }
+
+            wallpaper.pending_output_scale = Some(scale);
+
+            println!("Pending output scale for {:?}: {}", wallpaper.id, scale,);
+        }
+    }
 }

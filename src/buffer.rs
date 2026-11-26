@@ -33,8 +33,10 @@ pub(crate) fn init_buffers(
     wallpaper: &mut WallpaperSurface,
     qhandle: &QueueHandle<AppState>,
 ) -> AppResult<()> {
-    let width = wallpaper.width as usize;
-    let height = wallpaper.height as usize;
+    let (width, height) = wallpaper.physical_size();
+
+    let width = width as usize;
+    let height = height as usize;
 
     let stride = width * 4;
     let buffer_size = stride * height;
@@ -75,14 +77,23 @@ pub(crate) fn init_buffers(
     wallpaper.mmap = Some(mmap);
     wallpaper.stride = stride;
     wallpaper.buffer_size = buffer_size;
-    wallpaper.buffer_width = wallpaper.width;
-    wallpaper.buffer_height = wallpaper.height;
+    wallpaper.buffer_width = width as u32;
+    wallpaper.buffer_height = height as u32;
 
     println!("Buffers initialized for {:?}", wallpaper.id,);
 
     println!("Stride: {} bytes", stride);
     println!("Buffer size: {} bytes", buffer_size);
     println!("Pool size: {} bytes", pool_size);
+
+    println!("Logical size: {}x{}", wallpaper.width, wallpaper.height,);
+
+    println!(
+        "Physical size: {}x{}",
+        wallpaper.buffer_width, wallpaper.buffer_height,
+    );
+
+    println!("Buffer scale: {}", wallpaper.scale);
 
     Ok(())
 }
@@ -121,13 +132,16 @@ pub(crate) fn resize_pending_buffers(state: &mut AppState) {
             continue;
         }
 
+        let (width, height) = wallpaper.physical_size();
+
         println!(
-            "Resizing {:?}: {}x{} -> {}x{}",
+            "Resizing {:?}: {}x{} -> {}x{} (scale {})",
             wallpaper.id,
             wallpaper.buffer_width,
             wallpaper.buffer_height,
-            wallpaper.width,
-            wallpaper.height,
+            width,
+            height,
+            wallpaper.scale,
         );
 
         wallpaper.retire_buffers();

@@ -20,8 +20,10 @@ pub(crate) struct WallpaperSurface {
     pub(crate) surface: Option<WlSurface>,
     pub(crate) layer_surface: Option<ZwlrLayerSurfaceV1>,
 
+    pub(crate) scale: i32,
     pub(crate) width: u32,
     pub(crate) height: u32,
+
     pub(crate) buffer_width: u32,
     pub(crate) buffer_height: u32,
 
@@ -30,6 +32,7 @@ pub(crate) struct WallpaperSurface {
     pub(crate) retired_buffers: Vec<RetiredBuffers>,
     pub(crate) stride: usize,
     pub(crate) buffer_size: usize,
+    pub(crate) pending_output_scale: Option<i32>,
 
     pub(crate) frame_ready: bool,
     pub(crate) last_frame: Option<Instant>,
@@ -48,8 +51,10 @@ impl WallpaperSurface {
             surface: None,
             layer_surface: None,
 
+            scale: 1,
             width: 0,
             height: 0,
+
             buffer_width: 0,
             buffer_height: 0,
 
@@ -58,6 +63,7 @@ impl WallpaperSurface {
             retired_buffers: Vec::new(),
             stride: 0,
             buffer_size: 0,
+            pending_output_scale: None,
 
             frame_ready: false,
             last_frame: None,
@@ -76,8 +82,9 @@ impl WallpaperSurface {
         self.active
             && self.frame_ready
             && self.mmap.is_some()
-            && self.width == self.buffer_width
-            && self.height == self.buffer_height
+            && self.width > 0
+            && self.height > 0
+            && !self.needs_resize()
             && self.buffers.iter().any(|buffer| !buffer.busy)
     }
 
@@ -201,10 +208,18 @@ impl WallpaperSurface {
     }
 
     pub(crate) fn needs_resize(&self) -> bool {
+        let (width, height) = self.physical_size();
+
         self.active
             && self.mmap.is_some()
             && self.width > 0
             && self.height > 0
-            && (self.width != self.buffer_width || self.height != self.buffer_height)
+            && (width != self.buffer_width || height != self.buffer_height)
+    }
+
+    pub(crate) fn physical_size(&self) -> (u32, u32) {
+        let scale = self.scale.max(1) as u32;
+
+        (self.width * scale, self.height * scale)
     }
 }

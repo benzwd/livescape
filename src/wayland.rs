@@ -8,7 +8,7 @@ use wayland_client::{
         wl_registry::{self, WlRegistry},
         wl_shm::{self, WlShm},
         wl_shm_pool::WlShmPool,
-        wl_surface::WlSurface,
+        wl_surface::{self, WlSurface},
     },
 };
 
@@ -25,7 +25,6 @@ use crate::{
 };
 
 wayland_client::delegate_noop!(AppState: ignore WlCompositor);
-wayland_client::delegate_noop!(AppState: ignore WlSurface);
 wayland_client::delegate_noop!(AppState: ignore ZwlrLayerShellV1);
 wayland_client::delegate_noop!(AppState: ignore WlShmPool);
 
@@ -36,7 +35,7 @@ fn init_surface(
     wallpaper: &mut WallpaperSurface,
     qhandle: &QueueHandle<AppState>,
 ) {
-    let surface = compositor.create_surface(qhandle, ());
+    let surface = compositor.create_surface(qhandle, wallpaper.id);
 
     let layer_surface = layer_shell.get_layer_surface(
         &surface,
@@ -76,13 +75,22 @@ pub(crate) fn sync_surfaces(
                 .iter()
                 .any(|wallpaper| wallpaper.output_id == output.id && wallpaper.active)
         })
-        .map(|output| (output.id, output.proxy.clone(), output.name.clone()))
+        .map(|output| {
+            (
+                output.id,
+                output.proxy.clone(),
+                output.name.clone(),
+                output.scale,
+            )
+        })
         .collect();
 
-    for (output_id, output_proxy, output_name) in selected_outputs {
+    for (output_id, output_proxy, output_name, scale) in selected_outputs {
         let id = state.allocate_wallpaper_id();
 
         let mut wallpaper = WallpaperSurface::new(id, output_id);
+
+        wallpaper.scale = scale.max(1);
 
         let compositor = state.compositor.as_ref().expect("Compositor unavailable");
 
@@ -231,12 +239,24 @@ impl Dispatch<ZwlrLayerSurfaceV1, WallpaperId> for AppState {
                 height,
             } => {
                 println!(
-                    "Configure {:?} : {}x{} (serial {})",
-                    data, width, height, serial
+                    "Configure {:?}: {}x{} (serial {})",
+                    wallpaper.id, width, height, serial,
                 );
 
                 wallpaper.width = width;
                 wallpaper.height = height;
+
+                if let Some(scale) = wallpaper.pending_output_scale.take()
+                    && wallpaper.scale != scale
+                {
+                    println!(
+                        "Applying output scale for {:?}: {} -> {}",
+                        wallpaper.id, wallpaper.scale, scale,
+                    );
+
+                    wallpaper.scale = scale;
+                }
+
                 proxy.ack_configure(serial);
             }
             zwlr_layer_surface_v1::Event::Closed => {
@@ -332,7 +352,15 @@ impl Dispatch<WlOutput, ()> for AppState {
             }
 
             wl_output::Event::Scale { factor } => {
-                output.scale = factor;
+                let scale = factor.max(1);
+
+                if output.scale != scale {
+                    output.scale = scale;
+
+                    let output_id = output.id;
+
+                    state.update_output_scale(output_id, scale);
+                }
             }
 
             wl_output::Event::Mode {
@@ -377,6 +405,45 @@ impl Dispatch<WlOutput, ()> for AppState {
             }
 
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlSurface, WallpaperId> for AppState {
+    fn event(
+        state: &mut Self,
+        _proxy: &WlSurface,
+        event: wl_surface::Event,
+        data: &WallpaperId,
+        _conn: &Connection,
+        _qhandle: &QueueHandle<Self>,
+    ) {
+        let Some(wallpaper) = state.wallpaper_mut(*data) else {
+            return;
+        };
+
+        if !wallpaper.active {
+            return;
+        }
+
+        if let wl_surface::Event::PreferredBufferScale { factor } = event {
+            let scale = factor.max(1);
+
+            wallpaper.pending_output_scale = None;
+
+            if wallpaper.scale != scale {
+                println!(
+                    "Scale changed for {:?}: {} -> {}",
+                    wallpaper.id, wallpaper.scale, scale,
+                );
+
+                wallpaper.scale = scale;
+            } else {
+                println!(
+                    "Preferred scale confirmed for {:?}: {}",
+                    wallpaper.id, scale,
+                );
+            }
         }
     }
 }
