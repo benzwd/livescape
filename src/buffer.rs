@@ -23,6 +23,11 @@ pub(crate) struct RenderBuffer {
     pub(crate) busy: bool,
 }
 
+pub(crate) struct RetiredBuffers {
+    pub(crate) buffers: Vec<RenderBuffer>,
+    pub(crate) _mmap: MmapMut,
+}
+
 pub(crate) fn init_buffers(
     shm: &WlShm,
     wallpaper: &mut WallpaperSurface,
@@ -70,6 +75,8 @@ pub(crate) fn init_buffers(
     wallpaper.mmap = Some(mmap);
     wallpaper.stride = stride;
     wallpaper.buffer_size = buffer_size;
+    wallpaper.buffer_width = wallpaper.width;
+    wallpaper.buffer_height = wallpaper.height;
 
     println!("Buffers initialized for {:?}", wallpaper.id,);
 
@@ -91,16 +98,38 @@ pub(crate) fn init_pending_buffers(
             continue;
         }
 
+        let first_initialization = wallpaper.last_frame.is_none();
         init_buffers(shm, wallpaper, qhandle)?;
 
         init_gradient(wallpaper, 0);
         init_gradient(wallpaper, 1);
 
         wallpaper.stats = RenderStats::new();
-        wallpaper.frame_ready = true;
+        if first_initialization {
+            wallpaper.frame_ready = true;
+        }
 
         println!("Wallpaper ready: {:?}", wallpaper.id);
     }
 
     Ok(())
+}
+
+pub(crate) fn resize_pending_buffers(state: &mut AppState) {
+    for wallpaper in &mut state.wallpapers {
+        if !wallpaper.needs_resize() {
+            continue;
+        }
+
+        println!(
+            "Resizing {:?}: {}x{} -> {}x{}",
+            wallpaper.id,
+            wallpaper.buffer_width,
+            wallpaper.buffer_height,
+            wallpaper.width,
+            wallpaper.height,
+        );
+
+        wallpaper.retire_buffers();
+    }
 }

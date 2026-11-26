@@ -16,7 +16,7 @@ use calloop_wayland_source::WaylandSource;
 use clap::Parser;
 use wayland_client::Connection;
 
-use crate::buffer::init_pending_buffers;
+use crate::buffer::{init_pending_buffers, resize_pending_buffers};
 use crate::config::Config;
 use crate::renderer::render_all;
 use crate::state::AppState;
@@ -61,7 +61,13 @@ fn main() -> AppResult<()> {
 
         sync_surfaces(&mut state, &qhandle)?;
 
+        resize_pending_buffers(&mut state);
+
         init_pending_buffers(&mut state, &qhandle)?;
+
+        for wallpaper in &mut state.wallpapers {
+            wallpaper.cleanup_retired_buffers();
+        }
 
         render_all(&mut state, &qhandle);
 

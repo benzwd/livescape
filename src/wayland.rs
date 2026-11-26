@@ -278,12 +278,7 @@ impl Dispatch<WlBuffer, WallpaperId> for AppState {
                 return;
             };
 
-            for buffer in &mut wallpaper.buffers {
-                if &buffer.buffer == proxy {
-                    buffer.busy = false;
-                    break;
-                }
-            }
+            wallpaper.release_buffer(proxy);
         }
     }
 }

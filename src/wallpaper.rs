@@ -2,11 +2,11 @@ use std::time::{Duration, Instant};
 
 use memmap2::MmapMut;
 
+use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_surface::WlSurface;
-
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
-use crate::buffer::RenderBuffer;
+use crate::buffer::{RenderBuffer, RetiredBuffers};
 use crate::output::OutputId;
 use crate::stats::RenderStats;
 
@@ -22,9 +22,12 @@ pub(crate) struct WallpaperSurface {
 
     pub(crate) width: u32,
     pub(crate) height: u32,
+    pub(crate) buffer_width: u32,
+    pub(crate) buffer_height: u32,
 
     pub(crate) mmap: Option<MmapMut>,
     pub(crate) buffers: Vec<RenderBuffer>,
+    pub(crate) retired_buffers: Vec<RetiredBuffers>,
     pub(crate) stride: usize,
     pub(crate) buffer_size: usize,
 
@@ -47,9 +50,12 @@ impl WallpaperSurface {
 
             width: 0,
             height: 0,
+            buffer_width: 0,
+            buffer_height: 0,
 
             mmap: None,
             buffers: Vec::new(),
+            retired_buffers: Vec::new(),
             stride: 0,
             buffer_size: 0,
 
@@ -70,6 +76,8 @@ impl WallpaperSurface {
         self.active
             && self.frame_ready
             && self.mmap.is_some()
+            && self.width == self.buffer_width
+            && self.height == self.buffer_height
             && self.buffers.iter().any(|buffer| !buffer.busy)
     }
 
@@ -106,13 +114,9 @@ impl WallpaperSurface {
             surface.destroy();
         }
 
-        for buffer in self.buffers.drain(..) {
-            buffer.buffer.destroy();
-        }
+        self.destroy_buffers();
 
-        self.mmap = None;
-
-        println!("Destroyed {:?} ({:?})", self.id, self.output_id);
+        println!("Destroyed {:?} ({:?})", self.id, self.output_id,);
     }
 
     pub(crate) fn needs_buffers(&self) -> bool {
@@ -121,5 +125,86 @@ impl WallpaperSurface {
             && self.height > 0
             && self.mmap.is_none()
             && self.buffers.is_empty()
+    }
+
+    pub(crate) fn destroy_buffers(&mut self) {
+        for buffer in self.buffers.drain(..) {
+            buffer.buffer.destroy();
+        }
+
+        self.mmap = None;
+
+        self.stride = 0;
+        self.buffer_size = 0;
+
+        self.buffer_width = 0;
+        self.buffer_height = 0;
+
+        for mut retired in self.retired_buffers.drain(..) {
+            for buffer in retired.buffers.drain(..) {
+                buffer.buffer.destroy();
+            }
+        }
+    }
+
+    pub(crate) fn retire_buffers(&mut self) {
+        let Some(mmap) = self.mmap.take() else {
+            return;
+        };
+
+        let buffers = std::mem::take(&mut self.buffers);
+
+        self.retired_buffers.push(RetiredBuffers {
+            buffers,
+            _mmap: mmap,
+        });
+
+        self.stride = 0;
+        self.buffer_size = 0;
+
+        self.buffer_width = 0;
+        self.buffer_height = 0;
+    }
+
+    pub(crate) fn release_buffer(&mut self, proxy: &WlBuffer) {
+        for buffer in &mut self.buffers {
+            if &buffer.buffer == proxy {
+                buffer.busy = false;
+                return;
+            }
+        }
+
+        for retired in &mut self.retired_buffers {
+            for buffer in &mut retired.buffers {
+                if &buffer.buffer == proxy {
+                    buffer.busy = false;
+                    return;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn cleanup_retired_buffers(&mut self) {
+        self.retired_buffers.retain_mut(|retired| {
+            if retired.buffers.iter().any(|buffer| buffer.busy) {
+                return true;
+            }
+
+            for buffer in retired.buffers.drain(..) {
+                buffer.buffer.destroy();
+            }
+
+            println!("Retired buffers released");
+
+            false
+        });
+    }
+
+    pub(crate) fn needs_resize(&self) -> bool {
+        self.active
+            && self.mmap.is_some()
+            && self.width > 0
+            && self.height > 0
+            && (self.width != self.buffer_width || self.height != self.buffer_height)
     }
 }
