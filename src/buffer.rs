@@ -12,7 +12,6 @@ use wayland_client::{
 };
 
 use crate::AppResult;
-use crate::renderer::init_gradient;
 use crate::state::AppState;
 use crate::stats::RenderStats;
 use crate::wallpaper::WallpaperSurface;
@@ -120,8 +119,9 @@ pub(crate) fn init_pending_buffers(
         let first_initialization = wallpaper.last_frame.is_none();
         init_buffers(shm, wallpaper, qhandle)?;
 
-        init_gradient(wallpaper, 0);
-        init_gradient(wallpaper, 1);
+        for index in 0..wallpaper.buffers.len() {
+            wallpaper.initialize_buffer(index);
+        }
 
         wallpaper.stats = RenderStats::new();
         if first_initialization {

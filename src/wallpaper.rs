@@ -4,6 +4,7 @@ use memmap2::MmapMut;
 
 use crate::buffer::{RenderBuffer, RetiredBuffers};
 use crate::output::OutputId;
+use crate::renderers::{Frame, WallpaperRenderer, gradient::GradientRenderer};
 use crate::stats::RenderStats;
 use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_surface::WlSurface;
@@ -47,6 +48,7 @@ pub(crate) struct WallpaperSurface {
     pub(crate) fractional_scale: Option<WpFractionalScaleV1>,
     pub(crate) viewport: Option<WpViewport>,
     pub(crate) preferred_scale_120: Option<u32>,
+    pub(crate) renderer: Box<dyn WallpaperRenderer>,
 }
 
 impl WallpaperSurface {
@@ -82,6 +84,7 @@ impl WallpaperSurface {
             fractional_scale: None,
             viewport: None,
             preferred_scale_120: None,
+            renderer: Box::new(GradientRenderer),
         }
     }
 
@@ -267,5 +270,45 @@ impl WallpaperSurface {
 
     pub(crate) fn scaling_ready(&self) -> bool {
         !self.uses_fractional_scaling() || self.preferred_scale_120.is_some()
+    }
+
+    pub(crate) fn initialize_buffer(&mut self, index: usize) {
+        let buffer = &self.buffers[index];
+
+        assert!(!buffer.busy, "Buffer is busy");
+
+        let start = buffer.offset;
+        let end = start + self.buffer_size;
+
+        let mmap = self.mmap.as_mut().expect("Memory unavailable");
+
+        let mut frame = Frame {
+            pixels: &mut mmap[start..end],
+            width: self.buffer_width as usize,
+            height: self.buffer_height as usize,
+            stride: self.stride,
+        };
+
+        self.renderer.initialize(&mut frame);
+    }
+
+    pub(crate) fn render_buffer(&mut self, index: usize, time: f32) {
+        let buffer = &self.buffers[index];
+
+        assert!(!buffer.busy, "Buffer is busy");
+
+        let start = buffer.offset;
+        let end = start + self.buffer_size;
+
+        let mmap = self.mmap.as_mut().expect("Memory unavailable");
+
+        let mut frame = Frame {
+            pixels: &mut mmap[start..end],
+            width: self.buffer_width as usize,
+            height: self.buffer_height as usize,
+            stride: self.stride,
+        };
+
+        self.renderer.render(&mut frame, time);
     }
 }

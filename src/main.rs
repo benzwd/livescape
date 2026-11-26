@@ -2,6 +2,7 @@ mod buffer;
 mod config;
 mod output;
 mod renderer;
+mod renderers;
 mod scheduler;
 mod signals;
 mod state;
