@@ -17,6 +17,14 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_surface_v1::{self, Anchor, ZwlrLayerSurfaceV1},
 };
 
+use wayland_protocols::wp::{
+    fractional_scale::v1::client::{
+        wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+        wp_fractional_scale_v1::{self, WpFractionalScaleV1},
+    },
+    viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter},
+};
+
 use crate::output::{Output, OutputId};
 use crate::state::AppState;
 use crate::{
@@ -27,10 +35,18 @@ use crate::{
 wayland_client::delegate_noop!(AppState: ignore WlCompositor);
 wayland_client::delegate_noop!(AppState: ignore ZwlrLayerShellV1);
 wayland_client::delegate_noop!(AppState: ignore WlShmPool);
+wayland_client::delegate_noop!(AppState: ignore WpFractionalScaleManagerV1);
+wayland_client::delegate_noop!(AppState: ignore WpViewporter);
+wayland_client::delegate_noop!(AppState: ignore WpViewport);
 
 fn init_surface(
     compositor: &WlCompositor,
     layer_shell: &ZwlrLayerShellV1,
+
+    fractional_scale_manager: Option<&WpFractionalScaleManagerV1>,
+
+    viewporter: Option<&WpViewporter>,
+
     output: &WlOutput,
     wallpaper: &mut WallpaperSurface,
     qhandle: &QueueHandle<AppState>,
@@ -45,6 +61,20 @@ fn init_surface(
         qhandle,
         wallpaper.id,
     );
+
+    if let (Some(manager), Some(viewporter)) = (fractional_scale_manager, viewporter) {
+        let fractional_scale = manager.get_fractional_scale(&surface, qhandle, wallpaper.id);
+
+        let viewport = viewporter.get_viewport(&surface, qhandle, ());
+
+        wallpaper.fractional_scale = Some(fractional_scale);
+
+        wallpaper.viewport = Some(viewport);
+
+        println!("Fractional scaling enabled for {:?}", wallpaper.id,);
+    } else {
+        println!("Using integer scaling for {:?}", wallpaper.id,);
+    }
 
     layer_surface.set_anchor(Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right);
 
@@ -99,6 +129,8 @@ pub(crate) fn sync_surfaces(
         init_surface(
             compositor,
             layer_shell,
+            state.fractional_scale_manager.as_ref(),
+            state.viewporter.as_ref(),
             &output_proxy,
             &mut wallpaper,
             qhandle,
@@ -205,6 +237,38 @@ impl Dispatch<WlRegistry, ()> for AppState {
                     );
 
                     state.outputs.push(Output::new(OutputId(name), output));
+                }
+
+                "wp_fractional_scale_manager_v1" => {
+                    let manager: WpFractionalScaleManagerV1 = registry
+                        .send_constructor(
+                            wl_registry::Request::Bind {
+                                name,
+                                id: (WpFractionalScaleManagerV1::interface(), version.min(1)),
+                            },
+                            qhandle.make_data::<WpFractionalScaleManagerV1, ()>(()),
+                        )
+                        .expect("Failed to bind fractional scale manager");
+
+                    state.fractional_scale_manager = Some(manager);
+
+                    println!("Binding wp_fractional_scale_manager_v1 OK");
+                }
+
+                "wp_viewporter" => {
+                    let viewporter: WpViewporter = registry
+                        .send_constructor(
+                            wl_registry::Request::Bind {
+                                name,
+                                id: (WpViewporter::interface(), version.min(1)),
+                            },
+                            qhandle.make_data::<WpViewporter, ()>(()),
+                        )
+                        .expect("Failed to bind viewporter");
+
+                    state.viewporter = Some(viewporter);
+
+                    println!("Binding wp_viewporter OK");
                 }
 
                 _ => {}
@@ -426,6 +490,10 @@ impl Dispatch<WlSurface, WallpaperId> for AppState {
             return;
         }
 
+        if wallpaper.uses_fractional_scaling() {
+            return;
+        }
+
         if let wl_surface::Event::PreferredBufferScale { factor } = event {
             let scale = factor.max(1);
 
@@ -443,6 +511,42 @@ impl Dispatch<WlSurface, WallpaperId> for AppState {
                     "Preferred scale confirmed for {:?}: {}",
                     wallpaper.id, scale,
                 );
+            }
+        }
+    }
+}
+
+impl Dispatch<WpFractionalScaleV1, WallpaperId> for AppState {
+    fn event(
+        state: &mut Self,
+        _proxy: &WpFractionalScaleV1,
+        event: wp_fractional_scale_v1::Event,
+        data: &WallpaperId,
+        _conn: &Connection,
+        _qhandle: &QueueHandle<Self>,
+    ) {
+        let Some(wallpaper) = state.wallpaper_mut(*data) else {
+            return;
+        };
+
+        if !wallpaper.active {
+            return;
+        }
+
+        if let wp_fractional_scale_v1::Event::PreferredScale { scale } = event {
+            if scale == 0 {
+                return;
+            }
+
+            if wallpaper.preferred_scale_120 != Some(scale) {
+                println!(
+                    "Fractional scale for {:?}: {} ({:.3}x)",
+                    wallpaper.id,
+                    scale,
+                    f64::from(scale) / 120.0,
+                );
+
+                wallpaper.preferred_scale_120 = Some(scale);
             }
         }
     }

@@ -3,6 +3,10 @@ use std::time::{Duration, Instant};
 use wayland_client::Proxy;
 use wayland_client::protocol::{wl_compositor::WlCompositor, wl_shm::WlShm};
 
+use wayland_protocols::wp::{
+    fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+    viewporter::client::wp_viewporter::WpViewporter,
+};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
 
 use crate::config::Config;
@@ -24,6 +28,9 @@ pub(crate) struct AppState {
 
     pub(crate) start_time: Instant,
     pub(crate) target_fps: u32,
+
+    pub(crate) fractional_scale_manager: Option<WpFractionalScaleManagerV1>,
+    pub(crate) viewporter: Option<WpViewporter>,
 }
 
 impl AppState {
@@ -43,6 +50,9 @@ impl AppState {
 
             start_time: Instant::now(),
             target_fps: config.fps,
+
+            fractional_scale_manager: None,
+            viewporter: None,
         }
     }
 

@@ -93,7 +93,15 @@ pub(crate) fn init_buffers(
         wallpaper.buffer_width, wallpaper.buffer_height,
     );
 
-    println!("Buffer scale: {}", wallpaper.scale);
+    println!(
+        "Effective scale: {:.3}x",
+        f64::from(wallpaper.effective_scale_120()) / 120.0,
+    );
+
+    println!(
+        "Fractional scaling: {}",
+        wallpaper.uses_fractional_scaling(),
+    );
 
     Ok(())
 }
@@ -135,13 +143,13 @@ pub(crate) fn resize_pending_buffers(state: &mut AppState) {
         let (width, height) = wallpaper.physical_size();
 
         println!(
-            "Resizing {:?}: {}x{} -> {}x{} (scale {})",
+            "Resizing {:?}: {}x{} -> {}x{} (scale {:.3}x)",
             wallpaper.id,
             wallpaper.buffer_width,
             wallpaper.buffer_height,
             width,
             height,
-            wallpaper.scale,
+            f64::from(wallpaper.effective_scale_120()) / 120.0,
         );
 
         wallpaper.retire_buffers();

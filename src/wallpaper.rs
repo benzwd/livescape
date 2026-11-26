@@ -2,13 +2,16 @@ use std::time::{Duration, Instant};
 
 use memmap2::MmapMut;
 
-use wayland_client::protocol::wl_buffer::WlBuffer;
-use wayland_client::protocol::wl_surface::WlSurface;
-use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
-
 use crate::buffer::{RenderBuffer, RetiredBuffers};
 use crate::output::OutputId;
 use crate::stats::RenderStats;
+use wayland_client::protocol::wl_buffer::WlBuffer;
+use wayland_client::protocol::wl_surface::WlSurface;
+use wayland_protocols::wp::{
+    fractional_scale::v1::client::wp_fractional_scale_v1::WpFractionalScaleV1,
+    viewporter::client::wp_viewport::WpViewport,
+};
+use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1::ZwlrLayerSurfaceV1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct WallpaperId(pub(crate) u64);
@@ -40,6 +43,10 @@ pub(crate) struct WallpaperSurface {
 
     pub(crate) stats: RenderStats,
     pub(crate) active: bool,
+
+    pub(crate) fractional_scale: Option<WpFractionalScaleV1>,
+    pub(crate) viewport: Option<WpViewport>,
+    pub(crate) preferred_scale_120: Option<u32>,
 }
 
 impl WallpaperSurface {
@@ -71,6 +78,10 @@ impl WallpaperSurface {
 
             stats: RenderStats::new(),
             active: true,
+
+            fractional_scale: None,
+            viewport: None,
+            preferred_scale_120: None,
         }
     }
 
@@ -85,6 +96,7 @@ impl WallpaperSurface {
             && self.width > 0
             && self.height > 0
             && !self.needs_resize()
+            && self.scaling_ready()
             && self.buffers.iter().any(|buffer| !buffer.busy)
     }
 
@@ -113,6 +125,14 @@ impl WallpaperSurface {
     pub(crate) fn destroy(&mut self) {
         self.deactivate();
 
+        if let Some(fractional_scale) = self.fractional_scale.take() {
+            fractional_scale.destroy();
+        }
+
+        if let Some(viewport) = self.viewport.take() {
+            viewport.destroy();
+        }
+
         if let Some(layer_surface) = self.layer_surface.take() {
             layer_surface.destroy();
         }
@@ -128,6 +148,7 @@ impl WallpaperSurface {
 
     pub(crate) fn needs_buffers(&self) -> bool {
         self.active
+            && self.scaling_ready()
             && self.width > 0
             && self.height > 0
             && self.mmap.is_none()
@@ -218,8 +239,33 @@ impl WallpaperSurface {
     }
 
     pub(crate) fn physical_size(&self) -> (u32, u32) {
-        let scale = self.scale.max(1) as u32;
+        let scale = u64::from(self.effective_scale_120());
 
-        (self.width * scale, self.height * scale)
+        let width = (u64::from(self.width) * scale + 60) / 120;
+
+        let height = (u64::from(self.height) * scale + 60) / 120;
+
+        (
+            u32::try_from(width).expect("Physical width overflow"),
+            u32::try_from(height).expect("Physical height overflow"),
+        )
+    }
+
+    pub(crate) fn uses_fractional_scaling(&self) -> bool {
+        self.fractional_scale.is_some() && self.viewport.is_some()
+    }
+
+    pub(crate) fn effective_scale_120(&self) -> u32 {
+        if self.uses_fractional_scaling()
+            && let Some(scale) = self.preferred_scale_120
+        {
+            return scale.max(1);
+        }
+
+        self.scale.max(1) as u32 * 120
+    }
+
+    pub(crate) fn scaling_ready(&self) -> bool {
+        !self.uses_fractional_scaling() || self.preferred_scale_120.is_some()
     }
 }
