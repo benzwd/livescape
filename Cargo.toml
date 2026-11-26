@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-calloop = "0.14.5"
+calloop = { version = "0.14.5", features = ["signals"] }
 calloop-wayland-source = "0.4.1"
 clap = { version = "4.6.9", features = ["derive"] }
 memmap2 = "0.9.12"

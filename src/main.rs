@@ -3,6 +3,7 @@ mod config;
 mod output;
 mod renderer;
 mod scheduler;
+mod signals;
 mod state;
 mod stats;
 mod wallpaper;
@@ -19,6 +20,7 @@ use wayland_client::Connection;
 use crate::buffer::{init_pending_buffers, resize_pending_buffers};
 use crate::config::Config;
 use crate::renderer::render_all;
+use crate::signals::init_signals;
 use crate::state::AppState;
 use crate::wayland::sync_surfaces;
 
@@ -32,6 +34,7 @@ fn main() -> AppResult<()> {
     let mut state = AppState::new(config);
 
     let mut event_loop: EventLoop<AppState> = EventLoop::try_new()?;
+    init_signals(&event_loop.handle())?;
 
     let mut event_queue = connection.new_event_queue();
     let qhandle = event_queue.handle();
@@ -52,7 +55,7 @@ fn main() -> AppResult<()> {
 
     state.start_time = Instant::now();
 
-    let wayland_source = WaylandSource::new(connection, event_queue);
+    let wayland_source = WaylandSource::new(connection.clone(), event_queue);
 
     wayland_source.insert(event_loop.handle())?;
 
@@ -81,6 +84,12 @@ fn main() -> AppResult<()> {
     }
 
     state.wallpapers.clear();
+
+    if let Err(error) = connection.flush() {
+        eprintln!("Failed to flush final Wayland requests: {error}");
+    }
+
+    println!("Rustwall stopped successfully");
 
     Ok(())
 }
