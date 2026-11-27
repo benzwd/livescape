@@ -57,6 +57,7 @@ fn main() -> AppResult<()> {
         config.video.as_deref(),
         config.mode,
         !config.no_loop,
+        config.hwdec,
     )?;
 
     let connection = Connection::connect_to_env()?;

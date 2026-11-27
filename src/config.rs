@@ -2,6 +2,7 @@ use clap::Parser;
 use std::path::PathBuf;
 
 use crate::renderers::scale::ScaleMode;
+use crate::video::hwaccel::HwDecode;
 
 #[derive(Parser, Debug)]
 #[command(name = "rustwall", version, about)]
@@ -26,4 +27,7 @@ pub(crate) struct Config {
 
     #[arg(long, requires = "video")]
     pub(crate) no_loop: bool,
+
+    #[arg(long, value_enum, default_value = "none")]
+    pub(crate) hwdec: HwDecode,
 }

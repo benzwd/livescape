@@ -6,6 +6,7 @@ use ffmpeg_next::frame::Video;
 
 use crate::AppResult;
 
+use super::hwaccel::HwDecode;
 use super::{
     decoder::DecodedFrame,
     worker::{DecodeMessage, DecodeWorker},
@@ -28,8 +29,8 @@ pub(crate) struct VideoPlayer {
 }
 
 impl VideoPlayer {
-    pub(crate) fn open(path: &Path, looping: bool) -> AppResult<Self> {
-        let worker = DecodeWorker::spawn(path, looping)?;
+    pub(crate) fn open(path: &Path, looping: bool, hwdec: HwDecode) -> AppResult<Self> {
+        let worker = DecodeWorker::spawn(path, looping, hwdec)?;
 
         let first_frame = match worker.receiver().recv()? {
             DecodeMessage::Frame(frame) => frame,

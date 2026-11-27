@@ -13,6 +13,7 @@ use crossbeam_channel::{Receiver, SendTimeoutError, Sender, bounded};
 use crate::AppResult;
 
 use super::decoder::{DecodedFrame, VideoDecoder};
+use super::hwaccel::HwDecode;
 
 const QUEUE_CAPACITY: usize = 3;
 
@@ -31,7 +32,7 @@ pub(crate) struct DecodeWorker {
 }
 
 impl DecodeWorker {
-    pub(crate) fn spawn(path: &Path, looping: bool) -> AppResult<Self> {
+    pub(crate) fn spawn(path: &Path, looping: bool, hwdec: HwDecode) -> AppResult<Self> {
         let path = path.to_path_buf();
 
         let (sender, receiver) = bounded(QUEUE_CAPACITY);
@@ -43,7 +44,7 @@ impl DecodeWorker {
         let handle = thread::Builder::new()
             .name(String::from("rustwall-decoder"))
             .spawn(move || {
-                let result = decode_loop(path, looping, &sender, &worker_stop);
+                let result = decode_loop(path, looping, &sender, &worker_stop, hwdec);
 
                 if let Err(error) = result {
                     send_message(
@@ -111,8 +112,9 @@ fn decode_loop(
     looping: bool,
     sender: &Sender<DecodeMessage>,
     stop: &AtomicBool,
+    hwdec: HwDecode,
 ) -> AppResult<()> {
-    let mut decoder = VideoDecoder::open(&path)?;
+    let mut decoder = VideoDecoder::open_with_hwdec(&path, hwdec)?;
 
     let mut timeline_offset = 0.0;
     let mut last_timestamp = None;

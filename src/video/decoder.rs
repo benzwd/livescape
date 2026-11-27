@@ -8,6 +8,8 @@ use image::RgbImage;
 
 use crate::AppResult;
 
+use super::hwaccel::{self, HwDecode};
+
 pub(crate) struct DecodedFrame {
     pub(crate) image: frame::Video,
     pub(crate) timestamp: f64,
@@ -26,10 +28,36 @@ pub(crate) struct VideoDecoder {
 
     seek_timestamp: Option<i64>,
     eof_sent: bool,
+
+    first_frame_logged: bool,
 }
 
 impl VideoDecoder {
     pub(crate) fn open(path: &Path) -> AppResult<Self> {
+        Self::open_with_hwdec(path, HwDecode::None)
+    }
+
+    pub(crate) fn open_with_hwdec(path: &Path, hwdec: HwDecode) -> AppResult<Self> {
+        match hwdec {
+            HwDecode::None => Self::open_decoder(path, false),
+
+            HwDecode::Cuda => Self::open_decoder(path, true),
+
+            HwDecode::Auto => match Self::open_decoder(path, true) {
+                Ok(decoder) => Ok(decoder),
+
+                Err(error) => {
+                    eprintln!("CUDA initialization failed: {error}");
+
+                    println!("Falling back to software decoding");
+
+                    Self::open_decoder(path, false)
+                }
+            },
+        }
+    }
+
+    fn open_decoder(path: &Path, use_cuda: bool) -> AppResult<Self> {
         ffmpeg::init()?;
 
         let input = format::input(path)?;
@@ -50,7 +78,11 @@ impl VideoDecoder {
             1.0 / 30.0
         };
 
-        let context = codec::context::Context::from_parameters(stream.parameters())?;
+        let mut context = codec::context::Context::from_parameters(stream.parameters())?;
+
+        if use_cuda {
+            hwaccel::configure_cuda(&mut context)?;
+        }
 
         let decoder = context.decoder().video()?;
 
@@ -62,16 +94,26 @@ impl VideoDecoder {
 
         println!("Video time base: {:?}", stream.time_base(),);
 
+        println!(
+            "Requested decoder backend: {}",
+            if use_cuda { "CUDA" } else { "Software" },
+        );
+
         Ok(Self {
             input,
             decoder,
+
             stream_index,
             time_base,
             frame_duration,
+
             first_timestamp: None,
             last_timestamp: None,
+
             seek_timestamp: None,
             eof_sent: false,
+
+            first_frame_logged: false,
         })
     }
 
@@ -133,10 +175,19 @@ impl VideoDecoder {
                 Ok(()) => {
                     let timestamp = self.frame_timestamp(&decoded);
 
-                    return Ok(Some(DecodedFrame {
-                        image: decoded,
-                        timestamp,
-                    }));
+                    let original_format = decoded.format();
+
+                    let image = hwaccel::download_frame(decoded)?;
+
+                    if !self.first_frame_logged {
+                        println!("Decoded frame format: {:?}", original_format,);
+
+                        println!("Software frame format: {:?}", image.format(),);
+
+                        self.first_frame_logged = true;
+                    }
+
+                    return Ok(Some(DecodedFrame { image, timestamp }));
                 }
 
                 Err(ffmpeg::Error::Eof) => {

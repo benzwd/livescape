@@ -10,6 +10,7 @@ use crate::renderers::{
     video::VideoRenderer,
 };
 
+use crate::video::hwaccel::HwDecode;
 use crate::video::player::VideoPlayer;
 
 pub(crate) enum WallpaperSource {
@@ -32,6 +33,7 @@ impl WallpaperSource {
         video_path: Option<&Path>,
         mode: ScaleMode,
         looping: bool,
+        hwdec: HwDecode,
     ) -> AppResult<Self> {
         match (image_path, video_path) {
             (Some(path), None) => {
@@ -52,7 +54,7 @@ impl WallpaperSource {
             (None, Some(path)) => {
                 println!("Loading video: {}", path.display(),);
 
-                let player = VideoPlayer::open(path, looping)?;
+                let player = VideoPlayer::open(path, looping, hwdec)?;
 
                 println!("Scale mode: {:?}", mode);
 
