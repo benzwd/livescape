@@ -1,19 +1,19 @@
 use std::{cell::RefCell, rc::Rc};
 
-use image::RgbImage;
-
-use crate::video::player::VideoPlayer;
-
-use super::{
-    Frame, WallpaperRenderer,
-    pixels::copy_rgb_to_xrgb,
-    scale::{ScaleMode, scale_image},
+use crate::{
+    AppResult,
+    video::{player::VideoPlayer, scaler::VideoScaler},
 };
+
+use super::{Frame, WallpaperRenderer, scale::ScaleMode};
 
 pub(crate) struct VideoRenderer {
     player: Rc<RefCell<VideoPlayer>>,
     mode: ScaleMode,
-    cached_frame: Option<RgbImage>,
+
+    scaler: Option<VideoScaler>,
+    scaler_dimensions: Option<(u32, u32, u32, u32)>,
+
     cached_generation: Option<u64>,
 }
 
@@ -22,49 +22,60 @@ impl VideoRenderer {
         Self {
             player,
             mode,
-            cached_frame: None,
+            scaler: None,
+            scaler_dimensions: None,
             cached_generation: None,
         }
     }
 
-    fn draw(&mut self, frame: &mut Frame<'_>) {
+    fn draw(&mut self, frame: &mut Frame<'_>) -> AppResult<()> {
         let (generation, image) = {
             let player = self.player.borrow();
 
             (player.generation(), player.current_frame())
         };
 
+        let rgb = image.as_rgb8().ok_or("Expected RGB24 video frame")?;
+
         let width = frame.width as u32;
         let height = frame.height as u32;
 
-        let needs_scaling = self.cached_generation != Some(generation)
-            || self
-                .cached_frame
-                .as_ref()
-                .is_none_or(|cached| cached.dimensions() != (width, height));
+        let dimensions = (rgb.width(), rgb.height(), width, height);
 
-        if needs_scaling {
-            self.cached_frame = Some(scale_image(image.as_ref(), width, height, self.mode));
+        if self.scaler_dimensions != Some(dimensions) {
+            self.scaler = Some(VideoScaler::new(
+                rgb.width(),
+                rgb.height(),
+                width,
+                height,
+                self.mode,
+            )?);
+
+            self.scaler_dimensions = Some(dimensions);
+            self.cached_generation = None;
+        }
+
+        let scaler = self.scaler.as_mut().expect("Video scaler unavailable");
+
+        if self.cached_generation != Some(generation) {
+            scaler.scale(rgb)?;
 
             self.cached_generation = Some(generation);
         }
 
-        let cached = self
-            .cached_frame
-            .as_ref()
-            .expect("Cached frame unavailable");
+        scaler.copy_to(frame.pixels, frame.stride);
 
-        copy_rgb_to_xrgb(cached, frame);
+        Ok(())
     }
 }
 
 impl WallpaperRenderer for VideoRenderer {
     fn initialize(&mut self, frame: &mut Frame<'_>) {
-        self.draw(frame);
+        self.draw(frame).expect("Failed to initialize video frame");
     }
 
     fn render(&mut self, frame: &mut Frame<'_>, _time: f32) {
-        self.draw(frame);
+        self.draw(frame).expect("Failed to render video frame");
     }
 
     fn is_animated(&self) -> bool {

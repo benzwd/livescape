@@ -37,6 +37,7 @@ pub(crate) fn render_frame(state: &mut AppState, qhandle: &QueueHandle<AppState>
 
     wallpaper.advance_frame(now, frame_interval);
 
+    // Render into the available buffer.
     let render_start = Instant::now();
 
     wallpaper.render_buffer(index, time);
@@ -47,6 +48,7 @@ pub(crate) fn render_frame(state: &mut AppState, qhandle: &QueueHandle<AppState>
 
     let buffer = &mut wallpaper.buffers[index];
 
+    // Configure integer or fractional scaling.
     if let Some(viewport) = wallpaper.viewport.as_ref() {
         surface.set_buffer_scale(1);
 
@@ -55,6 +57,7 @@ pub(crate) fn render_frame(state: &mut AppState, qhandle: &QueueHandle<AppState>
         surface.set_buffer_scale(wallpaper.scale);
     }
 
+    // Attach the rendered buffer.
     surface.attach(Some(&buffer.buffer), 0, 0);
 
     surface.damage_buffer(
@@ -64,18 +67,23 @@ pub(crate) fn render_frame(state: &mut AppState, qhandle: &QueueHandle<AppState>
         wallpaper.buffer_height as i32,
     );
 
+    // Prevent reuse until the compositor releases it.
     buffer.busy = true;
     wallpaper.frame_ready = false;
 
+    // Request the next frame callback.
     surface.frame(qhandle, wallpaper.id);
+
+    // Submit the buffer to the compositor.
     surface.commit();
 
     wallpaper.dirty = false;
 
+    // Record rendering statistics.
     if wallpaper.renderer.is_animated() {
         wallpaper
             .stats
-            .record_frame(render_time, wallpaper.buffer_size / 4, wallpaper.id);
+            .record_frame(render_time, wallpaper.buffer_size, wallpaper.id);
     } else {
         println!("Static wallpaper presented: {:?}", wallpaper.id,);
     }
