@@ -1,5 +1,6 @@
-use std::{path::Path, rc::Rc};
+use std::{cell::RefCell, path::Path, rc::Rc};
 
+use crate::video::player::VideoPlayer;
 use image::DynamicImage;
 
 use crate::AppResult;
@@ -8,8 +9,6 @@ use crate::renderers::{
     WallpaperRenderer, gradient::GradientRenderer, image::ImageRenderer, scale::ScaleMode,
     video::VideoRenderer,
 };
-
-use crate::video::decoder::VideoDecoder;
 
 pub(crate) enum WallpaperSource {
     Gradient,
@@ -20,7 +19,7 @@ pub(crate) enum WallpaperSource {
     },
 
     Video {
-        first_frame: Rc<DynamicImage>,
+        player: Rc<RefCell<VideoPlayer>>,
         mode: ScaleMode,
     },
 }
@@ -50,20 +49,12 @@ impl WallpaperSource {
             (None, Some(path)) => {
                 println!("Loading video: {}", path.display(),);
 
-                let mut decoder = VideoDecoder::open(path)?;
-
-                let first_frame = decoder.decode_first_frame()?;
-
-                println!(
-                    "First video frame decoded: {}x{}",
-                    first_frame.width(),
-                    first_frame.height(),
-                );
+                let player = VideoPlayer::open(path)?;
 
                 println!("Scale mode: {:?}", mode);
 
                 Ok(Self::Video {
-                    first_frame: Rc::new(DynamicImage::ImageRgb8(first_frame)),
+                    player: Rc::new(RefCell::new(player)),
                     mode,
                 })
             }
@@ -80,9 +71,23 @@ impl WallpaperSource {
 
             Self::Image { image, mode } => Box::new(ImageRenderer::new(Rc::clone(image), *mode)),
 
-            Self::Video { first_frame, mode } => {
-                Box::new(VideoRenderer::new(Rc::clone(first_frame), *mode))
+            Self::Video { player, mode } => Box::new(VideoRenderer::new(Rc::clone(player), *mode)),
+        }
+    }
+
+    pub(crate) fn update(&self, time: f64) -> AppResult<bool> {
+        match self {
+            Self::Video { player, .. } => {
+                let mut player = player.borrow_mut();
+
+                let previous = player.generation();
+
+                player.update(time)?;
+
+                Ok(previous != player.generation())
             }
+
+            _ => Ok(false),
         }
     }
 }

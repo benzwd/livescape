@@ -89,6 +89,14 @@ fn main() -> AppResult<()> {
 
         sync_surfaces(&mut state, &qhandle)?;
 
+        let time = state.start_time.elapsed().as_secs_f64();
+
+        if state.source.update(time)? {
+            for wallpaper in &mut state.wallpapers {
+                wallpaper.dirty = true;
+            }
+        }
+
         resize_pending_buffers(&mut state);
 
         init_pending_buffers(&mut state, &qhandle)?;

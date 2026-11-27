@@ -13,6 +13,16 @@ pub(crate) struct VideoDecoder {
     decoder: codec::decoder::Video,
     scaler: scaling::Context,
     stream_index: usize,
+    time_base: f64,
+    frame_duration: f64,
+    first_timestamp: Option<f64>,
+    last_timestamp: Option<f64>,
+    eof_sent: bool,
+}
+
+pub(crate) struct DecodedFrame {
+    pub(crate) image: RgbImage,
+    pub(crate) timestamp: f64,
 }
 
 impl VideoDecoder {
@@ -25,6 +35,16 @@ impl VideoDecoder {
             .streams()
             .best(media::Type::Video)
             .ok_or(ffmpeg::Error::StreamNotFound)?;
+
+        let time_base = f64::from(stream.time_base());
+
+        let frame_rate = f64::from(stream.avg_frame_rate());
+
+        let frame_duration = if frame_rate.is_finite() && frame_rate > 0.0 {
+            1.0 / frame_rate
+        } else {
+            1.0 / 30.0
+        };
 
         let stream_index = stream.index();
 
@@ -55,6 +75,11 @@ impl VideoDecoder {
             decoder,
             scaler,
             stream_index,
+            time_base,
+            frame_duration,
+            first_timestamp: None,
+            last_timestamp: None,
+            eof_sent: false,
         })
     }
 
@@ -67,35 +92,88 @@ impl VideoDecoder {
     }
 
     pub(crate) fn decode_first_frame(&mut self) -> AppResult<RgbImage> {
-        let mut decoded = frame::Video::empty();
+        let frame = self.next_frame()?.ok_or("No video frame available")?;
 
-        for (stream, packet) in self.input.packets() {
-            if stream.index() != self.stream_index {
-                continue;
+        Ok(frame.image)
+    }
+
+    fn frame_timestamp(&mut self, decoded: &frame::Video) -> f64 {
+        let timestamp = match decoded.timestamp() {
+            Some(pts) => {
+                let raw = pts as f64 * self.time_base;
+
+                let origin = *self.first_timestamp.get_or_insert_with(|| {
+                    raw - self
+                        .last_timestamp
+                        .map(|last| last + self.frame_duration)
+                        .unwrap_or(0.0)
+                });
+
+                (raw - origin).max(0.0)
             }
 
-            self.decoder.send_packet(&packet)?;
+            None => self
+                .last_timestamp
+                .map(|last| last + self.frame_duration)
+                .unwrap_or(0.0),
+        };
 
+        let timestamp = timestamp.max(self.last_timestamp.unwrap_or(0.0));
+
+        self.last_timestamp = Some(timestamp);
+
+        timestamp
+    }
+
+    pub(crate) fn next_frame(&mut self) -> AppResult<Option<DecodedFrame>> {
+        let mut decoded = frame::Video::empty();
+
+        loop {
             match self.decoder.receive_frame(&mut decoded) {
                 Ok(()) => {
-                    return self.convert_frame(&decoded);
+                    let timestamp = self.frame_timestamp(&decoded);
+
+                    let image = self.convert_frame(&decoded)?;
+
+                    return Ok(Some(DecodedFrame { image, timestamp }));
+                }
+
+                Err(ffmpeg::Error::Eof) => {
+                    return Ok(None);
                 }
 
                 Err(ffmpeg::Error::Other { errno }) if errno == ffmpeg::error::EAGAIN => {
-                    continue;
+                    // More input is required.
                 }
 
                 Err(error) => {
                     return Err(error.into());
                 }
             }
+
+            if self.eof_sent {
+                return Err("Decoder requested input after EOF".into());
+            }
+
+            let packet = self.input.packets().find_map(|(stream, packet)| {
+                if stream.index() == self.stream_index {
+                    Some(packet)
+                } else {
+                    None
+                }
+            });
+
+            match packet {
+                Some(packet) => {
+                    self.decoder.send_packet(&packet)?;
+                }
+
+                None => {
+                    self.decoder.send_eof()?;
+                    self.eof_sent = true;
+                }
+            }
         }
-
-        self.decoder.send_eof()?;
-
-        self.decoder.receive_frame(&mut decoded)?;
-
-        self.convert_frame(&decoded)
     }
 }
 
