@@ -59,16 +59,9 @@ pub(super) unsafe fn copy_plane_to_array(
         height: plane.height,
     };
 
-    println!(
-        "CUDA copy: {} bytes x {} rows, pitch {}",
-        copy.width_in_bytes, copy.height, copy.src_pitch,
-    );
-
     unsafe {
         driver.memcpy_2d(&copy)?;
     }
-
-    println!("CUDA plane copy submitted");
 
     Ok(())
 }

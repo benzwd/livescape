@@ -36,6 +36,7 @@ use crate::gpu::egl::EglContext;
 use crate::gpu::engine::GpuEngine;
 use crate::gpu::gradient::test_gradient;
 use crate::gpu::nv12::test_nv12;
+use crate::gpu::{cuda::driver::CudaDriver, transfer::GpuTransfer};
 use crate::renderer::render_all;
 use crate::signals::init_signals;
 use crate::source::WallpaperSource;
@@ -48,6 +49,10 @@ type AppResult<T> = Result<T, Box<dyn std::error::Error>>;
 fn main() -> AppResult<()> {
     let config = Config::parse();
     config.validate()?;
+
+    println!("Rendering backend: {:?}", config.backend,);
+
+    println!("GPU transfer strategy: {:?}", config.gpu_transfer,);
 
     if config.test_cuda {
         return test_cuda();
@@ -146,6 +151,7 @@ fn main() -> AppResult<()> {
         config.mode,
         !config.no_loop,
         config.hwdec,
+        config.gpu_transfer.frame_transfer(),
     )?;
 
     if let Some(path) = config.test_nv12.as_deref() {
@@ -160,6 +166,7 @@ fn main() -> AppResult<()> {
 
     let connection = Connection::connect_to_env()?;
     let backend = config.backend;
+    let gpu_transfer = config.gpu_transfer;
     let mut state = AppState::new(config, source);
 
     let mut event_queue = connection.new_event_queue();
@@ -187,11 +194,23 @@ fn main() -> AppResult<()> {
     wayland_source.insert(event_loop.handle())?;
     let egl = match backend {
         RenderBackend::Shm => None,
+
         RenderBackend::Egl => Some(EglContext::new(&connection)?),
     };
 
+    let cuda_driver = match gpu_transfer {
+        GpuTransfer::Download => None,
+
+        GpuTransfer::Direct => Some(CudaDriver::new()?),
+    };
+
     let mut gpu = match egl.as_ref() {
-        Some(egl) => Some(GpuEngine::new(egl, &state.source)?),
+        Some(egl) => Some(GpuEngine::new(
+            egl,
+            &state.source,
+            gpu_transfer,
+            cuda_driver.as_ref(),
+        )?),
 
         None => None,
     };
@@ -248,6 +267,7 @@ fn main() -> AppResult<()> {
     }
 
     drop(gpu);
+    drop(cuda_driver);
     drop(egl);
 
     println!("Cleaning up wallpapers...");

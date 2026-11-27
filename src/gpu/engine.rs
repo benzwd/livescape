@@ -12,6 +12,11 @@ use crate::{
 };
 
 use super::{
+    cuda::{driver::CudaDriver, renderer::CudaVideoRenderer},
+    transfer::GpuTransfer,
+};
+
+use super::{
     egl::EglContext, gradient::GpuGradientRenderer, video::GpuVideoRenderer, window::EglWindow,
 };
 
@@ -22,20 +27,41 @@ enum GpuRenderer<'a> {
         renderer: GpuVideoRenderer<'a>,
         player: Rc<RefCell<VideoPlayer>>,
     },
+
+    CudaVideo {
+        renderer: CudaVideoRenderer<'a>,
+        player: Rc<RefCell<VideoPlayer>>,
+    },
 }
 
 impl<'a> GpuRenderer<'a> {
-    fn new(egl: &'a EglContext, source: &WallpaperSource) -> AppResult<Self> {
+    fn new(
+        egl: &'a EglContext,
+        source: &WallpaperSource,
+        transfer: GpuTransfer,
+        cuda_driver: Option<&'a CudaDriver>,
+    ) -> AppResult<Self> {
         match source {
             WallpaperSource::Gradient => Ok(Self::Gradient(GpuGradientRenderer::new(egl)?)),
 
             WallpaperSource::Video { .. } => {
-                let (player, mode) = source.video_player().ok_or("Video player unavailable")?;
+                let (player, mode) = source.video_player().ok_or("Missing video player")?;
 
-                Ok(Self::Video {
-                    renderer: GpuVideoRenderer::new(egl, mode)?,
-                    player,
-                })
+                match transfer {
+                    GpuTransfer::Download => Ok(Self::Video {
+                        renderer: GpuVideoRenderer::new(egl, mode)?,
+                        player,
+                    }),
+
+                    GpuTransfer::Direct => {
+                        let driver = cuda_driver.ok_or("Missing CUDA driver")?;
+
+                        Ok(Self::CudaVideo {
+                            renderer: CudaVideoRenderer::new(egl, driver, mode)?,
+                            player,
+                        })
+                    }
+                }
             }
 
             WallpaperSource::Image { .. } => Err("GPU image rendering is not supported yet".into()),
@@ -46,11 +72,9 @@ impl<'a> GpuRenderer<'a> {
         match self {
             Self::Gradient(_) => Ok(false),
 
-            Self::Video { renderer, player } => {
-                let player = player.borrow();
+            Self::Video { renderer, player } => renderer.update(&player.borrow()),
 
-                renderer.update(&player)
-            }
+            Self::CudaVideo { renderer, player } => renderer.update(&player.borrow()),
         }
     }
 
@@ -63,6 +87,8 @@ impl<'a> GpuRenderer<'a> {
             }
 
             Self::Video { renderer, .. } => renderer.render(width, height),
+
+            Self::CudaVideo { renderer, .. } => renderer.render(width, height),
         }
     }
 
@@ -70,7 +96,9 @@ impl<'a> GpuRenderer<'a> {
         match self {
             Self::Gradient(_) => true,
 
-            Self::Video { player, .. } => !player.borrow().is_finished(),
+            Self::Video { player, .. } | Self::CudaVideo { player, .. } => {
+                !player.borrow().is_finished()
+            }
         }
     }
 }
@@ -87,8 +115,13 @@ pub(crate) struct GpuEngine<'a> {
 }
 
 impl<'a> GpuEngine<'a> {
-    pub(crate) fn new(egl: &'a EglContext, source: &WallpaperSource) -> AppResult<Self> {
-        let renderer = GpuRenderer::new(egl, source)?;
+    pub(crate) fn new(
+        egl: &'a EglContext,
+        source: &WallpaperSource,
+        transfer: GpuTransfer,
+        cuda_driver: Option<&'a CudaDriver>,
+    ) -> AppResult<Self> {
+        let renderer = GpuRenderer::new(egl, source, transfer, cuda_driver)?;
 
         Ok(Self {
             egl,
@@ -98,6 +131,8 @@ impl<'a> GpuEngine<'a> {
     }
 
     pub(crate) fn update(&mut self) -> AppResult<bool> {
+        self.egl.make_pbuffer_current()?;
+
         self.renderer.update()
     }
 

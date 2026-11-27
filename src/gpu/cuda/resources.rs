@@ -127,8 +127,6 @@ impl<'a> RegisteredResources<'a> {
 
         self.mapped = true;
 
-        println!("CUDA resources mapped: Y + UV");
-
         Ok(MappedResources {
             owner: self,
             finished: false,
@@ -151,8 +149,6 @@ impl<'a> RegisteredResources<'a> {
         match self.driver.check(result) {
             Ok(()) => {
                 self.mapped = false;
-
-                println!("CUDA resources unmapped: Y + UV");
 
                 Ok(())
             }

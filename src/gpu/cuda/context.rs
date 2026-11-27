@@ -94,8 +94,6 @@ impl Drop for CurrentContext<'_> {
         if context != self.expected {
             eprintln!("Unexpected CUDA context popped");
         }
-
-        println!("CUDA context popped");
     }
 }
 

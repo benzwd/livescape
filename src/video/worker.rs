@@ -13,7 +13,7 @@ use crossbeam_channel::{Receiver, SendTimeoutError, Sender, bounded};
 use crate::AppResult;
 
 use super::decoder::{DecodedFrame, VideoDecoder};
-use super::hwaccel::HwDecode;
+use super::hwaccel::{FrameTransfer, HwDecode};
 
 const QUEUE_CAPACITY: usize = 3;
 
@@ -32,7 +32,12 @@ pub(crate) struct DecodeWorker {
 }
 
 impl DecodeWorker {
-    pub(crate) fn spawn(path: &Path, looping: bool, hwdec: HwDecode) -> AppResult<Self> {
+    pub(crate) fn spawn(
+        path: &Path,
+        looping: bool,
+        hwdec: HwDecode,
+        transfer: FrameTransfer,
+    ) -> AppResult<Self> {
         let path = path.to_path_buf();
 
         let (sender, receiver) = bounded(QUEUE_CAPACITY);
@@ -40,11 +45,10 @@ impl DecodeWorker {
         let stop = Arc::new(AtomicBool::new(false));
 
         let worker_stop = Arc::clone(&stop);
-
         let handle = thread::Builder::new()
             .name(String::from("rustwall-decoder"))
             .spawn(move || {
-                let result = decode_loop(path, looping, &sender, &worker_stop, hwdec);
+                let result = decode_loop(path, looping, &sender, &worker_stop, hwdec, transfer);
 
                 if let Err(error) = result {
                     send_message(
@@ -113,8 +117,13 @@ fn decode_loop(
     sender: &Sender<DecodeMessage>,
     stop: &AtomicBool,
     hwdec: HwDecode,
+    transfer: FrameTransfer,
 ) -> AppResult<()> {
     let mut decoder = VideoDecoder::open_with_hwdec(&path, hwdec)?;
+
+    decoder.set_frame_transfer(transfer);
+
+    println!("Decode worker frame transfer: {transfer:?}");
 
     let mut timeline_offset = 0.0;
     let mut last_timestamp = None;

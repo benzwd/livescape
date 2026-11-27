@@ -2,6 +2,7 @@ use clap::Parser;
 use std::path::PathBuf;
 
 use crate::backend::RenderBackend;
+use crate::gpu::transfer::GpuTransfer;
 use crate::renderers::scale::ScaleMode;
 use crate::video::hwaccel::HwDecode;
 
@@ -64,6 +65,9 @@ pub(crate) struct Config {
 
     #[arg(long, conflicts_with_all = ["test_cuda", "test_cuda_frame", "test_cuda_interop", "test_cuda_transfer", "test_cuda_lifetime", "test_cuda_persistent", "test_egl", "test_shader", "test_nv12", "decode_video", "image", "video"])]
     pub(crate) test_cuda_sequence: Option<PathBuf>,
+
+    #[arg(long, value_enum, default_value_t)]
+    pub(crate) gpu_transfer: GpuTransfer,
 }
 
 impl Config {
@@ -77,6 +81,20 @@ impl Config {
                 return Err("The EGL video backend currently requires \
                      --hwdec cuda or --hwdec auto"
                     .into());
+            }
+        }
+
+        if self.gpu_transfer == GpuTransfer::Direct {
+            if self.video.is_none() {
+                return Err("Direct GPU transfer requires --video".into());
+            }
+
+            if self.backend != RenderBackend::Egl {
+                return Err("Direct GPU transfer requires --backend egl".into());
+            }
+
+            if self.hwdec != HwDecode::Cuda {
+                return Err("Direct GPU transfer requires --hwdec cuda".into());
             }
         }
 

@@ -1,14 +1,13 @@
 use std::{path::Path, rc::Rc, time::Duration};
 
 use crossbeam_channel::TryRecvError;
-
 use ffmpeg_next::frame::Video;
 
 use crate::AppResult;
 
-use super::hwaccel::HwDecode;
 use super::{
     decoder::DecodedFrame,
+    hwaccel::{FrameTransfer, HwDecode},
     worker::{DecodeMessage, DecodeWorker},
 };
 
@@ -29,8 +28,13 @@ pub(crate) struct VideoPlayer {
 }
 
 impl VideoPlayer {
-    pub(crate) fn open(path: &Path, looping: bool, hwdec: HwDecode) -> AppResult<Self> {
-        let worker = DecodeWorker::spawn(path, looping, hwdec)?;
+    pub(crate) fn open(
+        path: &Path,
+        looping: bool,
+        hwdec: HwDecode,
+        transfer: FrameTransfer,
+    ) -> AppResult<Self> {
+        let worker = DecodeWorker::spawn(path, looping, hwdec, transfer)?;
 
         let first_frame = match worker.receiver().recv()? {
             DecodeMessage::Frame(frame) => frame,
@@ -43,6 +47,11 @@ impl VideoPlayer {
                 return Err(error.into());
             }
         };
+
+        println!(
+            "Video player initial frame format: {:?}",
+            first_frame.image.format(),
+        );
 
         let current_frame = Rc::new(first_frame.image);
 

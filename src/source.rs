@@ -1,17 +1,18 @@
-use std::time::Duration;
-use std::{cell::RefCell, path::Path, rc::Rc};
+use std::{cell::RefCell, path::Path, rc::Rc, time::Duration};
 
 use image::DynamicImage;
 
-use crate::AppResult;
-
-use crate::renderers::{
-    WallpaperRenderer, gradient::GradientRenderer, image::ImageRenderer, scale::ScaleMode,
-    video::VideoRenderer,
+use crate::{
+    AppResult,
+    renderers::{
+        WallpaperRenderer, gradient::GradientRenderer, image::ImageRenderer, scale::ScaleMode,
+        video::VideoRenderer,
+    },
+    video::{
+        hwaccel::{FrameTransfer, HwDecode},
+        player::VideoPlayer,
+    },
 };
-
-use crate::video::hwaccel::HwDecode;
-use crate::video::player::VideoPlayer;
 
 pub(crate) enum WallpaperSource {
     Gradient,
@@ -34,6 +35,7 @@ impl WallpaperSource {
         mode: ScaleMode,
         looping: bool,
         hwdec: HwDecode,
+        transfer: FrameTransfer,
     ) -> AppResult<Self> {
         match (image_path, video_path) {
             (Some(path), None) => {
@@ -43,7 +45,7 @@ impl WallpaperSource {
 
                 println!("Image loaded: {}x{}", image.width(), image.height(),);
 
-                println!("Scale mode: {:?}", mode);
+                println!("Scale mode: {mode:?}");
 
                 Ok(Self::Image {
                     image: Rc::new(image),
@@ -54,9 +56,11 @@ impl WallpaperSource {
             (None, Some(path)) => {
                 println!("Loading video: {}", path.display(),);
 
-                let player = VideoPlayer::open(path, looping, hwdec)?;
+                println!("Video frame transfer: {transfer:?}");
 
-                println!("Scale mode: {:?}", mode);
+                let player = VideoPlayer::open(path, looping, hwdec, transfer)?;
+
+                println!("Scale mode: {mode:?}");
 
                 Ok(Self::Video {
                     player: Rc::new(RefCell::new(player)),
@@ -80,6 +84,14 @@ impl WallpaperSource {
         }
     }
 
+    pub(crate) fn video_player(&self) -> Option<(Rc<RefCell<VideoPlayer>>, ScaleMode)> {
+        match self {
+            Self::Video { player, mode } => Some((Rc::clone(player), *mode)),
+
+            _ => None,
+        }
+    }
+
     pub(crate) fn update(&self, time: f64) -> AppResult<bool> {
         match self {
             Self::Video { player, .. } => {
@@ -99,14 +111,6 @@ impl WallpaperSource {
     pub(crate) fn next_timeout(&self, time: f64) -> Option<Duration> {
         match self {
             Self::Video { player, .. } => player.borrow().next_timeout(time),
-
-            _ => None,
-        }
-    }
-
-    pub(crate) fn video_player(&self) -> Option<(Rc<RefCell<VideoPlayer>>, ScaleMode)> {
-        match self {
-            Self::Video { player, mode } => Some((Rc::clone(player), *mode)),
 
             _ => None,
         }

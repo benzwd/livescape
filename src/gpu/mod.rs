@@ -6,5 +6,6 @@ pub(crate) mod nv12;
 pub(crate) mod readback;
 pub(crate) mod shader;
 pub(crate) mod texture;
+pub(crate) mod transfer;
 pub(crate) mod video;
 pub(crate) mod window;

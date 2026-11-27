@@ -6,6 +6,7 @@ pub(crate) mod frame;
 pub(crate) mod interop;
 pub(crate) mod lifetime;
 pub(crate) mod persistent;
+pub(crate) mod renderer;
 mod resources;
 pub(crate) mod sequence;
 pub(crate) mod transfer;
