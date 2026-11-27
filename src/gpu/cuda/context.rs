@@ -2,6 +2,7 @@ use std::{marker::PhantomData, ptr, rc::Rc};
 
 use crate::AppResult;
 
+use super::frame::CudaFrameInfo;
 use super::{
     driver::CudaDriver,
     ffi::{CuContext, CuDevice},
@@ -45,6 +46,10 @@ impl<'a> PrimaryContext<'a> {
             _not_send: PhantomData,
         })
     }
+
+    pub(super) fn raw(&self) -> CuContext {
+        self.context
+    }
 }
 
 impl Drop for PrimaryContext<'_> {
@@ -87,5 +92,53 @@ impl Drop for CurrentContext<'_> {
         }
 
         println!("CUDA context popped");
+    }
+}
+
+pub(super) struct BorrowedContext<'a> {
+    driver: &'a CudaDriver,
+    context: CuContext,
+
+    _frame: PhantomData<&'a CudaFrameInfo<'a>>,
+}
+
+impl<'a> BorrowedContext<'a> {
+    pub(super) fn from_frame(
+        driver: &'a CudaDriver,
+        frame: &'a CudaFrameInfo<'a>,
+    ) -> AppResult<Self> {
+        let y_context = driver.pointer_context(frame.y.device_ptr)?;
+
+        let uv_context = driver.pointer_context(frame.uv.device_ptr)?;
+
+        if y_context != uv_context {
+            return Err("CUDA planes belong to different contexts".into());
+        }
+
+        println!("FFmpeg CUDA context: {y_context:p}");
+
+        Ok(Self {
+            driver,
+            context: y_context,
+            _frame: PhantomData,
+        })
+    }
+
+    pub(super) fn raw(&self) -> CuContext {
+        self.context
+    }
+
+    pub(super) fn push(&self) -> AppResult<CurrentContext<'_>> {
+        let result = unsafe { (self.driver.cu_ctx_push_current)(self.context) };
+
+        self.driver.check(result)?;
+
+        println!("FFmpeg CUDA context pushed");
+
+        Ok(CurrentContext {
+            driver: self.driver,
+            expected: self.context,
+            _not_send: PhantomData,
+        })
     }
 }

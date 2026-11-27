@@ -52,6 +52,9 @@ pub(crate) struct Config {
 
     #[arg(long, conflicts_with_all = ["test_cuda", "test_cuda_frame", "test_egl", "test_shader", "test_nv12", "decode_video", "image", "video"])]
     pub(crate) test_cuda_interop: bool,
+
+    #[arg(long, conflicts_with_all = ["test_cuda", "test_cuda_frame", "test_cuda_interop", "test_egl", "test_shader", "test_nv12", "decode_video", "image", "video"])]
+    pub(crate) test_cuda_transfer: Option<PathBuf>,
 }
 
 impl Config {

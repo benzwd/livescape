@@ -56,6 +56,14 @@ impl<'a> Nv12Textures<'a> {
         self.y.bind(0);
         self.uv.bind(1);
     }
+
+    pub(crate) fn y_texture(&self) -> &Texture2D<'a> {
+        &self.y
+    }
+
+    pub(crate) fn uv_texture(&self) -> &Texture2D<'a> {
+        &self.uv
+    }
 }
 
 const VERTEX_SOURCE: &str = include_str!("shaders/fullscreen.vert");

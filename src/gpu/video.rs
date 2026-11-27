@@ -233,6 +233,18 @@ impl<'a> GpuVideoRenderer<'a> {
 
         Ok(())
     }
+
+    pub(crate) fn set_external_textures(
+        &mut self,
+        textures: Nv12Textures<'a>,
+        full_range: bool,
+        bt601: bool,
+    ) {
+        self.textures = Some(textures);
+        self.full_range = full_range;
+        self.bt601 = bt601;
+        self.cached_generation = None;
+    }
 }
 
 impl Drop for GpuVideoRenderer<'_> {

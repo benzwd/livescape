@@ -34,6 +34,10 @@ pub(crate) struct CudaDriver {
     cu_device_get_name: CuDeviceGetName,
     cu_get_error_name: CuGetErrorName,
     cu_get_error_string: CuGetErrorString,
+    cu_pointer_get_attribute: CuPointerGetAttribute,
+    cu_ctx_get_current: CuCtxGetCurrent,
+    cu_ctx_synchronize: CuCtxSynchronize,
+    cu_memcpy_2d: CuMemcpy2D,
 
     _library: Library,
 }
@@ -85,6 +89,15 @@ impl CudaDriver {
 
                 cu_graphics_unregister_resource: *library
                     .get::<CuGraphicsUnregisterResource>(b"cuGraphicsUnregisterResource\0")?,
+
+                cu_pointer_get_attribute: *library
+                    .get::<CuPointerGetAttribute>(b"cuPointerGetAttribute\0")?,
+
+                cu_ctx_get_current: *library.get::<CuCtxGetCurrent>(b"cuCtxGetCurrent\0")?,
+
+                cu_ctx_synchronize: *library.get::<CuCtxSynchronize>(b"cuCtxSynchronize\0")?,
+
+                cu_memcpy_2d: *library.get::<CuMemcpy2D>(b"cuMemcpy2D_v2\0")?,
 
                 _library: library,
             }
@@ -179,6 +192,48 @@ impl CudaDriver {
         self.check(result)?;
 
         Ok(device)
+    }
+
+    pub(super) fn pointer_context(&self, pointer: CuDevicePtr) -> AppResult<CuContext> {
+        let mut context: CuContext = ptr::null_mut();
+
+        let result = unsafe {
+            (self.cu_pointer_get_attribute)(
+                (&mut context as *mut CuContext).cast(),
+                CU_POINTER_ATTRIBUTE_CONTEXT,
+                pointer,
+            )
+        };
+
+        self.check(result)?;
+
+        if context.is_null() {
+            return Err("CUDA pointer has no associated context".into());
+        }
+
+        Ok(context)
+    }
+
+    pub(super) fn current_context(&self) -> AppResult<CuContext> {
+        let mut context: CuContext = ptr::null_mut();
+
+        let result = unsafe { (self.cu_ctx_get_current)(&mut context) };
+
+        self.check(result)?;
+
+        Ok(context)
+    }
+
+    pub(super) fn synchronize(&self) -> AppResult<()> {
+        let result = unsafe { (self.cu_ctx_synchronize)() };
+
+        self.check(result)
+    }
+
+    pub(super) unsafe fn memcpy_2d(&self, copy: &CudaMemcpy2D) -> AppResult<()> {
+        let result = unsafe { (self.cu_memcpy_2d)(copy) };
+
+        self.check(result)
     }
 }
 

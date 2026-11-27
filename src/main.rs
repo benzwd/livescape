@@ -28,6 +28,7 @@ use crate::config::Config;
 use crate::gpu::cuda::driver::test_cuda;
 use crate::gpu::cuda::frame::test_cuda_frame;
 use crate::gpu::cuda::interop::test_cuda_interop;
+use crate::gpu::cuda::transfer::{TEST_HEIGHT, TEST_WIDTH, test_cuda_transfer};
 use crate::gpu::egl::EglContext;
 use crate::gpu::engine::GpuEngine;
 use crate::gpu::gradient::test_gradient;
@@ -47,6 +48,14 @@ fn main() -> AppResult<()> {
 
     if config.test_cuda {
         return test_cuda();
+    }
+
+    if let Some(path) = config.test_cuda_transfer.as_deref() {
+        let connection = Connection::connect_to_env()?;
+
+        let egl = EglContext::new_with_size(&connection, TEST_WIDTH as i32, TEST_HEIGHT as i32)?;
+
+        return test_cuda_transfer(&egl, path);
     }
 
     if config.test_cuda_interop {

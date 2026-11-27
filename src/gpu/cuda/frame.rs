@@ -10,17 +10,18 @@ pub(crate) struct CudaPlane {
     pub(crate) height: usize,
 }
 
-#[derive(Debug)]
-pub(crate) struct CudaFrameInfo {
+pub(crate) struct CudaFrameInfo<'a> {
     pub(crate) width: u32,
     pub(crate) height: u32,
 
     pub(crate) y: CudaPlane,
     pub(crate) uv: CudaPlane,
+
+    _frame: &'a Video,
 }
 
-impl CudaFrameInfo {
-    pub(crate) fn inspect(frame: &Video) -> AppResult<Self> {
+impl<'a> CudaFrameInfo<'a> {
+    pub(crate) fn inspect(frame: &'a Video) -> AppResult<Self> {
         if frame.format() != Pixel::CUDA {
             return Err(format!("Expected CUDA frame, got {:?}", frame.format(),).into());
         }
@@ -78,6 +79,7 @@ impl CudaFrameInfo {
             height,
             y,
             uv,
+            _frame: frame,
         })
     }
 

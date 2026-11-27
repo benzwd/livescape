@@ -10,7 +10,22 @@ use crate::{
 
 use super::{context::PrimaryContext, driver::CudaDriver, ffi::*};
 
-fn test_texture(driver: &CudaDriver, texture: &Texture2D<'_>) -> AppResult<()> {
+/// # Safety
+///
+/// A compatible CUDA context must remain current.
+///
+/// The OpenGL context and texture must remain valid.
+///
+/// The callback must not retain the CUDA array
+/// or leave unfinished accesses to it.
+pub(super) unsafe fn with_mapped_texture<F>(
+    driver: &CudaDriver,
+    texture: &Texture2D<'_>,
+    operation: F,
+) -> AppResult<()>
+where
+    F: FnOnce(CuArray) -> AppResult<()>,
+{
     let texture_id = texture.raw_id();
 
     println!("Registering OpenGL texture: {texture_id}");
@@ -30,27 +45,36 @@ fn test_texture(driver: &CudaDriver, texture: &Texture2D<'_>) -> AppResult<()> {
 
     println!("CUDA graphics resource registered: {resource:p}");
 
-    let test_result = test_mapping(driver, resource);
+    let operation_result = map_resource(driver, resource, operation);
 
-    // Toujours tenter le désenregistrement,
-    // même si le test de mapping échoue.
     let result = unsafe { (driver.cu_graphics_unregister_resource)(resource) };
 
     let unregister_result = driver.check(result);
 
-    if unregister_result.is_ok() {
-        println!("CUDA graphics resource unregistered");
-    } else if let Err(error) = &unregister_result {
-        eprintln!("CUDA unregister failed: {error}");
+    match &unregister_result {
+        Ok(()) => {
+            println!("CUDA graphics resource unregistered");
+        }
+
+        Err(error) => {
+            eprintln!("CUDA unregister failed: {error}");
+        }
     }
 
-    test_result?;
+    operation_result?;
     unregister_result?;
 
     Ok(())
 }
 
-fn test_mapping(driver: &CudaDriver, mut resource: CuGraphicsResource) -> AppResult<()> {
+fn map_resource<F>(
+    driver: &CudaDriver,
+    mut resource: CuGraphicsResource,
+    operation: F,
+) -> AppResult<()>
+where
+    F: FnOnce(CuArray) -> AppResult<()>,
+{
     let stream: CuStream = ptr::null_mut();
 
     let result = unsafe { (driver.cu_graphics_map_resources)(1, &mut resource, stream) };
@@ -64,29 +88,33 @@ fn test_mapping(driver: &CudaDriver, mut resource: CuGraphicsResource) -> AppRes
     let result =
         unsafe { (driver.cu_graphics_sub_resource_get_mapped_array)(&mut array, resource, 0, 0) };
 
-    let array_result = driver.check(result).and_then(|()| {
+    let operation_result = driver.check(result).and_then(|()| {
         if array.is_null() {
-            Err("CUDA returned a null array".into())
-        } else {
-            println!("Mapped CUDA array: {array:p}");
-
-            Ok(())
+            return Err("CUDA returned a null array".into());
         }
+
+        println!("Mapped CUDA array: {array:p}");
+
+        operation(array)
     });
 
     // Toujours tenter l'unmapping,
-    // même si la récupération du CUarray échoue.
+    // même si l'opération a échoué.
     let result = unsafe { (driver.cu_graphics_unmap_resources)(1, &mut resource, stream) };
 
     let unmap_result = driver.check(result);
 
-    if unmap_result.is_ok() {
-        println!("CUDA graphics resource unmapped");
-    } else if let Err(error) = &unmap_result {
-        eprintln!("CUDA unmap failed: {error}");
+    match &unmap_result {
+        Ok(()) => {
+            println!("CUDA graphics resource unmapped");
+        }
+
+        Err(error) => {
+            eprintln!("CUDA unmap failed: {error}");
+        }
     }
 
-    array_result?;
+    operation_result?;
     unmap_result?;
 
     Ok(())
@@ -109,7 +137,9 @@ pub(crate) fn test_cuda_interop(egl: &EglContext) -> AppResult<()> {
     {
         let texture = Texture2D::new(&egl.gl, 64, 64, TextureFormat::R8)?;
 
-        test_texture(&driver, &texture)?;
+        unsafe {
+            with_mapped_texture(&driver, &texture, |_| Ok(()))?;
+        }
     }
 
     println!();
@@ -118,7 +148,9 @@ pub(crate) fn test_cuda_interop(egl: &EglContext) -> AppResult<()> {
     {
         let texture = Texture2D::new(&egl.gl, 32, 32, TextureFormat::Rg8)?;
 
-        test_texture(&driver, &texture)?;
+        unsafe {
+            with_mapped_texture(&driver, &texture, |_| Ok(()))?;
+        }
     }
 
     println!();
