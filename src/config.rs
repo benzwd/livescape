@@ -30,4 +30,7 @@ pub(crate) struct Config {
 
     #[arg(long, value_enum, default_value = "none")]
     pub(crate) hwdec: HwDecode,
+
+    #[arg(long)]
+    pub(crate) test_egl: bool,
 }

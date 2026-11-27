@@ -1,5 +1,6 @@
 mod buffer;
 mod config;
+mod gpu;
 mod output;
 mod renderer;
 mod renderers;
@@ -22,6 +23,7 @@ use wayland_client::Connection;
 use crate::buffer::{init_pending_buffers, resize_pending_buffers};
 
 use crate::config::Config;
+use crate::gpu::egl::EglContext;
 use crate::renderer::render_all;
 use crate::signals::init_signals;
 use crate::source::WallpaperSource;
@@ -33,6 +35,16 @@ type AppResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn main() -> AppResult<()> {
     let config = Config::parse();
+
+    if config.test_egl {
+        let connection = Connection::connect_to_env()?;
+
+        let egl = EglContext::new(&connection)?;
+
+        egl.test_render()?;
+
+        return Ok(());
+    }
 
     if let Some(path) = config.decode_video.as_deref() {
         let mut decoder = VideoDecoder::open(path)?;
