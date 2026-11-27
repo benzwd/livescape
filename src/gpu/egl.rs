@@ -28,6 +28,17 @@ pub(crate) struct EglContext {
 
 impl EglContext {
     pub(crate) fn new(connection: &Connection) -> AppResult<Self> {
+        Self::new_with_size(connection, 64, 64)
+    }
+
+    pub(crate) fn new_with_size(
+        connection: &Connection,
+        width: i32,
+        height: i32,
+    ) -> AppResult<Self> {
+        if width <= 0 || height <= 0 {
+            return Err("Invalid Pbuffer dimensions".into());
+        }
         let egl = unsafe { EglApi::load_required()? };
 
         let wl_display = connection.display().id().as_ptr();
@@ -69,7 +80,7 @@ impl EglContext {
 
         let context = egl.create_context(display, config, None, &context_attributes)?;
 
-        let surface_attributes = [egl::WIDTH, 64, egl::HEIGHT, 64, egl::NONE];
+        let surface_attributes = [egl::WIDTH, width, egl::HEIGHT, height, egl::NONE];
 
         let surface = egl.create_pbuffer_surface(display, config, &surface_attributes)?;
 

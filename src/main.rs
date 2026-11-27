@@ -26,6 +26,7 @@ use crate::config::Config;
 use crate::gpu::egl::EglContext;
 use crate::gpu::engine::GpuEngine;
 use crate::gpu::gradient::test_gradient;
+use crate::gpu::nv12::test_nv12;
 use crate::renderer::render_all;
 use crate::signals::init_signals;
 use crate::source::WallpaperSource;
@@ -83,6 +84,16 @@ fn main() -> AppResult<()> {
         !config.no_loop,
         config.hwdec,
     )?;
+
+    if let Some(path) = config.test_nv12.as_deref() {
+        let connection = Connection::connect_to_env()?;
+
+        let egl = EglContext::new_with_size(&connection, 960, 180)?;
+
+        test_nv12(&egl, path)?;
+
+        return Ok(());
+    }
 
     let connection = Connection::connect_to_env()?;
 
