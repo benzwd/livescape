@@ -10,6 +10,23 @@ use crate::AppResult;
 use super::ffi::*;
 
 pub(crate) struct CudaDriver {
+    pub(super) cu_device_primary_ctx_retain: CuDevicePrimaryCtxRetain,
+
+    pub(super) cu_device_primary_ctx_release: CuDevicePrimaryCtxRelease,
+
+    pub(super) cu_ctx_push_current: CuCtxPushCurrent,
+
+    pub(super) cu_ctx_pop_current: CuCtxPopCurrent,
+
+    pub(super) cu_graphics_gl_register_image: CuGraphicsGLRegisterImage,
+
+    pub(super) cu_graphics_map_resources: CuGraphicsMapResources,
+
+    pub(super) cu_graphics_sub_resource_get_mapped_array: CuGraphicsSubResourceGetMappedArray,
+
+    pub(super) cu_graphics_unmap_resources: CuGraphicsUnmapResources,
+
+    pub(super) cu_graphics_unregister_resource: CuGraphicsUnregisterResource,
     cu_init: CuInit,
     cu_driver_get_version: CuDriverGetVersion,
     cu_device_get_count: CuDeviceGetCount,
@@ -42,6 +59,33 @@ impl CudaDriver {
 
                 cu_get_error_string: *library.get::<CuGetErrorString>(b"cuGetErrorString\0")?,
 
+                cu_device_primary_ctx_retain: *library
+                    .get::<CuDevicePrimaryCtxRetain>(b"cuDevicePrimaryCtxRetain\0")?,
+
+                cu_device_primary_ctx_release: *library
+                    .get::<CuDevicePrimaryCtxRelease>(b"cuDevicePrimaryCtxRelease_v2\0")?,
+
+                cu_ctx_push_current: *library.get::<CuCtxPushCurrent>(b"cuCtxPushCurrent_v2\0")?,
+
+                cu_ctx_pop_current: *library.get::<CuCtxPopCurrent>(b"cuCtxPopCurrent_v2\0")?,
+
+                cu_graphics_gl_register_image: *library
+                    .get::<CuGraphicsGLRegisterImage>(b"cuGraphicsGLRegisterImage\0")?,
+
+                cu_graphics_map_resources: *library
+                    .get::<CuGraphicsMapResources>(b"cuGraphicsMapResources\0")?,
+
+                cu_graphics_sub_resource_get_mapped_array: *library
+                    .get::<CuGraphicsSubResourceGetMappedArray>(
+                    b"cuGraphicsSubResourceGetMappedArray\0",
+                )?,
+
+                cu_graphics_unmap_resources: *library
+                    .get::<CuGraphicsUnmapResources>(b"cuGraphicsUnmapResources\0")?,
+
+                cu_graphics_unregister_resource: *library
+                    .get::<CuGraphicsUnregisterResource>(b"cuGraphicsUnregisterResource\0")?,
+
                 _library: library,
             }
         };
@@ -55,7 +99,7 @@ impl CudaDriver {
         Ok(driver)
     }
 
-    fn check(&self, result: CuResult) -> AppResult<()> {
+    pub(super) fn check(&self, result: CuResult) -> AppResult<()> {
         if result == CUDA_SUCCESS {
             return Ok(());
         }
@@ -125,6 +169,16 @@ impl CudaDriver {
         let name = unsafe { CStr::from_ptr(name.as_ptr()) };
 
         Ok(name.to_string_lossy().into_owned())
+    }
+
+    pub(super) fn device(&self, ordinal: i32) -> AppResult<CuDevice> {
+        let mut device: CuDevice = 0;
+
+        let result = unsafe { (self.cu_device_get)(&mut device, ordinal) };
+
+        self.check(result)?;
+
+        Ok(device)
     }
 }
 

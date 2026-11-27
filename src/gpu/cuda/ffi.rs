@@ -22,3 +22,50 @@ pub(super) type CuGetErrorName =
 
 pub(super) type CuGetErrorString =
     unsafe extern "C" fn(error: CuResult, description: *mut *const c_char) -> CuResult;
+
+use std::ffi::c_void;
+
+pub(super) type CuContext = *mut c_void;
+pub(super) type CuStream = *mut c_void;
+pub(super) type CuGraphicsResource = *mut c_void;
+pub(super) type CuArray = *mut c_void;
+
+pub(super) const CU_GRAPHICS_REGISTER_FLAGS_NONE: c_uint = 0;
+
+pub(super) type CuDevicePrimaryCtxRetain =
+    unsafe extern "C" fn(context: *mut CuContext, device: CuDevice) -> CuResult;
+
+pub(super) type CuDevicePrimaryCtxRelease = unsafe extern "C" fn(device: CuDevice) -> CuResult;
+
+pub(super) type CuCtxPushCurrent = unsafe extern "C" fn(context: CuContext) -> CuResult;
+
+pub(super) type CuCtxPopCurrent = unsafe extern "C" fn(context: *mut CuContext) -> CuResult;
+
+pub(super) type CuGraphicsGLRegisterImage = unsafe extern "C" fn(
+    resource: *mut CuGraphicsResource,
+    image: c_uint,
+    target: c_uint,
+    flags: c_uint,
+) -> CuResult;
+
+pub(super) type CuGraphicsMapResources = unsafe extern "C" fn(
+    count: c_uint,
+    resources: *mut CuGraphicsResource,
+    stream: CuStream,
+) -> CuResult;
+
+pub(super) type CuGraphicsSubResourceGetMappedArray = unsafe extern "C" fn(
+    array: *mut CuArray,
+    resource: CuGraphicsResource,
+    array_index: c_uint,
+    mip_level: c_uint,
+) -> CuResult;
+
+pub(super) type CuGraphicsUnmapResources = unsafe extern "C" fn(
+    count: c_uint,
+    resources: *mut CuGraphicsResource,
+    stream: CuStream,
+) -> CuResult;
+
+pub(super) type CuGraphicsUnregisterResource =
+    unsafe extern "C" fn(resource: CuGraphicsResource) -> CuResult;

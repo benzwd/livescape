@@ -177,6 +177,10 @@ impl<'a> Texture2D<'a> {
 
         Ok(())
     }
+
+    pub(crate) fn raw_id(&self) -> u32 {
+        self.texture.0.get()
+    }
 }
 
 impl Drop for Texture2D<'_> {
