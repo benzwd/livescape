@@ -8,6 +8,7 @@ mod signals;
 mod source;
 mod state;
 mod stats;
+mod video;
 mod wallpaper;
 mod wayland;
 
@@ -25,12 +26,27 @@ use crate::renderer::render_all;
 use crate::signals::init_signals;
 use crate::source::WallpaperSource;
 use crate::state::AppState;
+use crate::video::decoder::VideoDecoder;
 use crate::wayland::sync_surfaces;
 
 type AppResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn main() -> AppResult<()> {
     let config = Config::parse();
+
+    if let Some(path) = config.decode_video.as_deref() {
+        let mut decoder = VideoDecoder::open(path)?;
+
+        let image = decoder.decode_first_frame()?;
+
+        println!("Decoded frame: {}x{}", image.width(), image.height(),);
+
+        image.save("first-frame.png")?;
+
+        println!("Frame saved to first-frame.png");
+
+        return Ok(());
+    }
 
     let source = WallpaperSource::load(config.image.as_deref(), config.mode)?;
 

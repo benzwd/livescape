@@ -17,4 +17,7 @@ pub(crate) struct Config {
 
     #[arg(long, value_enum, default_value = "fill")]
     pub(crate) mode: ScaleMode,
+
+    #[arg(long, conflicts_with = "image")]
+    pub(crate) decode_video: Option<PathBuf>,
 }
