@@ -4,4 +4,8 @@ pub(crate) mod driver;
 mod ffi;
 pub(crate) mod frame;
 pub(crate) mod interop;
+pub(crate) mod lifetime;
+pub(crate) mod persistent;
+mod resources;
+pub(crate) mod sequence;
 pub(crate) mod transfer;

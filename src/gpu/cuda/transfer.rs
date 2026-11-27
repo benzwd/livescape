@@ -61,7 +61,6 @@ pub(crate) fn test_cuda_transfer(egl: &EglContext, path: &Path) -> AppResult<()>
     };
 
     println!("Video color range: {color_range:?}");
-
     println!("Video color space: {color_space:?}");
 
     let primary = PrimaryContext::new(&driver, 0)?;
@@ -93,6 +92,7 @@ pub(crate) fn test_cuda_transfer(egl: &EglContext, path: &Path) -> AppResult<()>
             return Err("Unexpected current CUDA context".into());
         }
 
+        // Ensure decoding has completed.
         driver.synchronize()?;
 
         println!();
@@ -102,10 +102,15 @@ pub(crate) fn test_cuda_transfer(egl: &EglContext, path: &Path) -> AppResult<()>
         // The source frame is alive.
         // Its CUDA context is current.
         // The destination matches the plane size.
-        // The copy completes before unmapping.
+        // Synchronization is attempted before unmapping.
         unsafe {
             with_mapped_texture(&driver, textures.y_texture(), |array| {
-                copy_plane_to_array(&driver, &info.y, array)
+                let copy_result = copy_plane_to_array(&driver, &info.y, array);
+
+                let sync_result = driver.synchronize();
+
+                copy_result?;
+                sync_result
             })?;
         }
 
@@ -114,13 +119,21 @@ pub(crate) fn test_cuda_transfer(egl: &EglContext, path: &Path) -> AppResult<()>
 
         unsafe {
             with_mapped_texture(&driver, textures.uv_texture(), |array| {
-                copy_plane_to_array(&driver, &info.uv, array)
+                let copy_result = copy_plane_to_array(&driver, &info.uv, array);
+
+                let sync_result = driver.synchronize();
+
+                copy_result?;
+                sync_result
             })?;
         }
 
         let total_bytes = info.y.row_bytes * info.y.height + info.uv.row_bytes * info.uv.height;
 
         println!();
+
+        println!("Total GPU-to-GPU data copied: {} bytes", total_bytes,);
+
         println!(
             "Total GPU-to-GPU data copied: {:.2} MiB",
             total_bytes as f64 / 1048576.0,
@@ -146,6 +159,7 @@ pub(crate) fn test_cuda_transfer(egl: &EglContext, path: &Path) -> AppResult<()>
     renderer.set_external_textures(textures, full_range, bt601);
 
     println!();
+
     println!("Rendering CUDA-transferred NV12 textures");
 
     renderer.render(TEST_WIDTH as i32, TEST_HEIGHT as i32)?;
@@ -158,6 +172,7 @@ pub(crate) fn test_cuda_transfer(egl: &EglContext, path: &Path) -> AppResult<()>
     )?;
 
     println!();
+
     println!("CUDA video transfer and rendering test successful");
 
     Ok(())

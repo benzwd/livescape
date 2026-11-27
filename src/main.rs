@@ -28,6 +28,9 @@ use crate::config::Config;
 use crate::gpu::cuda::driver::test_cuda;
 use crate::gpu::cuda::frame::test_cuda_frame;
 use crate::gpu::cuda::interop::test_cuda_interop;
+use crate::gpu::cuda::lifetime::test_cuda_lifetime;
+use crate::gpu::cuda::persistent::test_cuda_persistent;
+use crate::gpu::cuda::sequence;
 use crate::gpu::cuda::transfer::{TEST_HEIGHT, TEST_WIDTH, test_cuda_transfer};
 use crate::gpu::egl::EglContext;
 use crate::gpu::engine::GpuEngine;
@@ -48,6 +51,34 @@ fn main() -> AppResult<()> {
 
     if config.test_cuda {
         return test_cuda();
+    }
+
+    if let Some(path) = config.test_cuda_sequence.as_deref() {
+        let connection = Connection::connect_to_env()?;
+
+        let egl = EglContext::new_with_size(
+            &connection,
+            sequence::TEST_WIDTH as i32,
+            sequence::TEST_HEIGHT as i32,
+        )?;
+
+        return sequence::test_cuda_sequence(&egl, path);
+    }
+
+    if let Some(path) = config.test_cuda_persistent.as_deref() {
+        let connection = Connection::connect_to_env()?;
+
+        let egl = EglContext::new(&connection)?;
+
+        return test_cuda_persistent(&egl, path);
+    }
+
+    if let Some(path) = config.test_cuda_lifetime.as_deref() {
+        let connection = Connection::connect_to_env()?;
+
+        let egl = EglContext::new(&connection)?;
+
+        return test_cuda_lifetime(&egl, path);
     }
 
     if let Some(path) = config.test_cuda_transfer.as_deref() {

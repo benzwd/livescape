@@ -14,6 +14,10 @@ pub(super) struct PrimaryContext<'a> {
     context: CuContext,
 }
 
+use ffmpeg_next::frame::Video;
+
+use crate::video::hardware_device::HardwareDeviceRef;
+
 impl<'a> PrimaryContext<'a> {
     pub(super) fn new(driver: &'a CudaDriver, ordinal: i32) -> AppResult<Self> {
         let device = driver.device(ordinal)?;
@@ -141,4 +145,82 @@ impl<'a> BorrowedContext<'a> {
             _not_send: PhantomData,
         })
     }
+}
+
+pub(super) struct RetainedContext<'a> {
+    driver: &'a CudaDriver,
+    context: CuContext,
+
+    _device: HardwareDeviceRef,
+
+    _not_send: PhantomData<Rc<()>>,
+}
+
+impl<'a> RetainedContext<'a> {
+    pub(super) fn from_frame(driver: &'a CudaDriver, frame: &Video) -> AppResult<Self> {
+        let info = CudaFrameInfo::inspect(frame)?;
+
+        let primary = PrimaryContext::new(driver, 0)?;
+
+        let context = {
+            let _current = primary.push()?;
+
+            let borrowed = BorrowedContext::from_frame(driver, &info)?;
+
+            borrowed.raw()
+        };
+
+        let device = HardwareDeviceRef::from_cuda_frame(frame)?;
+
+        println!("FFmpeg CUDA context retained: {context:p}");
+
+        Ok(Self {
+            driver,
+            context,
+            _device: device,
+            _not_send: PhantomData,
+        })
+    }
+
+    pub(super) fn raw(&self) -> CuContext {
+        self.context
+    }
+
+    pub(super) fn push(&self) -> AppResult<CurrentContext<'_>> {
+        // SAFETY:
+        // The returned guard borrows self.
+        // The retained device keeps the context alive.
+        unsafe { push_raw_context(self.driver, self.context) }
+    }
+
+    pub(super) fn driver(&self) -> &'a CudaDriver {
+        self.driver
+    }
+}
+
+/// Push a CUDA context whose lifetime is guaranteed
+/// by the caller.
+///
+/// # Safety
+///
+/// The context must remain valid until the returned
+/// guard is dropped. Guards must be dropped in LIFO
+/// order on the same thread.
+pub(super) unsafe fn push_raw_context(
+    driver: &CudaDriver,
+    context: CuContext,
+) -> AppResult<CurrentContext<'_>> {
+    if context.is_null() {
+        return Err("Cannot push a null CUDA context".into());
+    }
+
+    let result = unsafe { (driver.cu_ctx_push_current)(context) };
+
+    driver.check(result)?;
+
+    Ok(CurrentContext {
+        driver,
+        expected: context,
+        _not_send: PhantomData,
+    })
 }

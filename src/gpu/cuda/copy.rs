@@ -68,9 +68,7 @@ pub(super) unsafe fn copy_plane_to_array(
         driver.memcpy_2d(&copy)?;
     }
 
-    driver.synchronize()?;
-
-    println!("CUDA plane copied successfully");
+    println!("CUDA plane copy submitted");
 
     Ok(())
 }

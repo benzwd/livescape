@@ -181,7 +181,22 @@ impl<'a> GpuVideoRenderer<'a> {
     }
 
     pub(crate) fn render(&self, width: i32, height: i32) -> AppResult<()> {
-        let textures = self.textures.as_ref().ok_or("Video textures unavailable")?;
+        let textures = self.textures.as_ref().ok_or("No NV12 textures available")?;
+
+        self.render_textures(textures, width, height, self.full_range, self.bt601)
+    }
+
+    pub(crate) fn render_textures(
+        &self,
+        textures: &Nv12Textures<'_>,
+        width: i32,
+        height: i32,
+        full_range: bool,
+        bt601: bool,
+    ) -> AppResult<()> {
+        if width <= 0 || height <= 0 {
+            return Err("Invalid rendering dimensions".into());
+        }
 
         let (source_width, source_height) = textures.size();
 
@@ -192,43 +207,44 @@ impl<'a> GpuVideoRenderer<'a> {
             ScaleMode::Center => 3,
         };
 
-        let gl = self.gl;
-
         unsafe {
-            gl.viewport(0, 0, width, height);
+            self.gl.viewport(0, 0, width, height);
 
-            gl.use_program(Some(self.program));
+            self.gl.use_program(Some(self.program));
 
-            gl.bind_vertex_array(Some(self.vao));
+            self.gl.bind_vertex_array(Some(self.vao));
 
             textures.bind();
 
-            gl.uniform_1_i32(Some(&self.uniforms.y), 0);
+            self.gl.uniform_1_i32(Some(&self.uniforms.y), 0);
 
-            gl.uniform_1_i32(Some(&self.uniforms.uv), 1);
+            self.gl.uniform_1_i32(Some(&self.uniforms.uv), 1);
 
-            gl.uniform_2_f32(
+            self.gl.uniform_2_f32(
                 Some(&self.uniforms.source_size),
                 source_width as f32,
                 source_height as f32,
             );
 
-            gl.uniform_2_f32(
+            self.gl.uniform_2_f32(
                 Some(&self.uniforms.target_size),
                 width as f32,
                 height as f32,
             );
 
-            gl.uniform_1_i32(Some(&self.uniforms.scale_mode), scale_mode);
+            self.gl
+                .uniform_1_i32(Some(&self.uniforms.scale_mode), scale_mode);
 
-            gl.uniform_1_i32(Some(&self.uniforms.full_range), i32::from(self.full_range));
+            self.gl
+                .uniform_1_i32(Some(&self.uniforms.full_range), i32::from(full_range));
 
-            gl.uniform_1_i32(Some(&self.uniforms.bt601), i32::from(self.bt601));
+            self.gl
+                .uniform_1_i32(Some(&self.uniforms.bt601), i32::from(bt601));
 
-            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            self.gl.draw_arrays(glow::TRIANGLES, 0, 3);
 
-            gl.bind_vertex_array(None);
-            gl.use_program(None);
+            self.gl.bind_vertex_array(None);
+            self.gl.use_program(None);
         }
 
         Ok(())
