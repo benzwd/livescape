@@ -103,4 +103,12 @@ impl WallpaperSource {
             _ => None,
         }
     }
+
+    pub(crate) fn video_player(&self) -> Option<(Rc<RefCell<VideoPlayer>>, ScaleMode)> {
+        match self {
+            Self::Video { player, mode } => Some((Rc::clone(player), *mode)),
+
+            _ => None,
+        }
+    }
 }

@@ -39,6 +39,14 @@ type AppResult<T> = Result<T, Box<dyn std::error::Error>>;
 fn main() -> AppResult<()> {
     let config = Config::parse();
     let use_gpu = config.test_egl_wallpaper;
+
+    if config.test_egl_wallpaper
+        && config.video.is_some()
+        && config.hwdec == crate::video::hwaccel::HwDecode::None
+    {
+        return Err("GPU video rendering currently requires --hwdec cuda or auto".into());
+    }
+
     if config.test_egl {
         let connection = Connection::connect_to_env()?;
 
@@ -130,7 +138,8 @@ fn main() -> AppResult<()> {
     };
 
     let mut gpu = match egl.as_ref() {
-        Some(egl) => Some(GpuEngine::new(egl)?),
+        Some(egl) => Some(GpuEngine::new(egl, &state.source)?),
+
         None => None,
     };
 
@@ -143,21 +152,27 @@ fn main() -> AppResult<()> {
 
         sync_surfaces(&mut state, &qhandle)?;
 
+        let time = state.start_time.elapsed().as_secs_f64();
+
+        if state.source.update(time)? {
+            for wallpaper in &mut state.wallpapers {
+                wallpaper.dirty = true;
+            }
+        }
+
         let timeout = if let Some(gpu) = gpu.as_mut() {
             gpu.sync_windows(&mut state)?;
 
-            gpu.render_all(&mut state, &qhandle)?;
-
-            gpu.next_timeout(&state)
-        } else {
-            let time = state.start_time.elapsed().as_secs_f64();
-
-            if state.source.update(time)? {
+            if gpu.update()? {
                 for wallpaper in &mut state.wallpapers {
                     wallpaper.dirty = true;
                 }
             }
 
+            gpu.render_all(&mut state, &qhandle)?;
+
+            gpu.next_timeout(&state)
+        } else {
             resize_pending_buffers(&mut state);
 
             init_pending_buffers(&mut state, &qhandle)?;
