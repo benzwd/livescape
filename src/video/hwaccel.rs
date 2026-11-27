@@ -15,6 +15,13 @@ pub(crate) enum HwDecode {
     Cuda,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum FrameTransfer {
+    #[default]
+    Download,
+    KeepHardware,
+}
+
 pub(crate) fn configure_cuda(context: &mut codec::context::Context) -> AppResult<()> {
     let mut device = ptr::null_mut();
 
@@ -104,4 +111,15 @@ pub(crate) fn download_frame(source: Video) -> AppResult<Video> {
     }
 
     Ok(target)
+}
+
+pub(crate) fn prepare_frame(
+    frame: ffmpeg_next::frame::Video,
+    transfer: FrameTransfer,
+) -> crate::AppResult<ffmpeg_next::frame::Video> {
+    match transfer {
+        FrameTransfer::Download => download_frame(frame),
+
+        FrameTransfer::KeepHardware => Ok(frame),
+    }
 }

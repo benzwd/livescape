@@ -9,6 +9,7 @@ use image::RgbImage;
 use crate::AppResult;
 
 use super::hwaccel::{self, HwDecode};
+use super::hwaccel::{FrameTransfer, prepare_frame};
 
 pub(crate) struct DecodedFrame {
     pub(crate) image: frame::Video,
@@ -30,6 +31,7 @@ pub(crate) struct VideoDecoder {
     eof_sent: bool,
 
     first_frame_logged: bool,
+    transfer: FrameTransfer,
 }
 
 impl VideoDecoder {
@@ -114,6 +116,7 @@ impl VideoDecoder {
             eof_sent: false,
 
             first_frame_logged: false,
+            transfer: FrameTransfer::Download,
         })
     }
 
@@ -177,12 +180,14 @@ impl VideoDecoder {
 
                     let original_format = decoded.format();
 
-                    let image = hwaccel::download_frame(decoded)?;
+                    let image = prepare_frame(decoded, self.transfer)?;
 
                     if !self.first_frame_logged {
                         println!("Decoded frame format: {:?}", original_format,);
 
-                        println!("Software frame format: {:?}", image.format(),);
+                        println!("Output frame format: {:?}", image.format(),);
+
+                        println!("Frame transfer policy: {:?}", self.transfer,);
 
                         self.first_frame_logged = true;
                     }
@@ -246,6 +251,10 @@ impl VideoDecoder {
         scaler.run(&source, &mut rgb)?;
 
         frame_to_image(&rgb)
+    }
+
+    pub(crate) fn set_frame_transfer(&mut self, transfer: FrameTransfer) {
+        self.transfer = transfer;
     }
 }
 

@@ -26,6 +26,7 @@ use crate::buffer::{init_pending_buffers, resize_pending_buffers};
 use crate::backend::RenderBackend;
 use crate::config::Config;
 use crate::gpu::cuda::driver::test_cuda;
+use crate::gpu::cuda::frame::test_cuda_frame;
 use crate::gpu::egl::EglContext;
 use crate::gpu::engine::GpuEngine;
 use crate::gpu::gradient::test_gradient;
@@ -45,6 +46,10 @@ fn main() -> AppResult<()> {
 
     if config.test_cuda {
         return test_cuda();
+    }
+
+    if let Some(path) = config.test_cuda_frame.as_deref() {
+        return test_cuda_frame(path);
     }
 
     println!("Rendering backend: {:?}", config.backend);
