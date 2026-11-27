@@ -23,4 +23,7 @@ pub(crate) struct Config {
 
     #[arg(long, conflicts_with_all = ["image", "decode_video"])]
     pub(crate) video: Option<PathBuf>,
+
+    #[arg(long, requires = "video")]
+    pub(crate) no_loop: bool,
 }

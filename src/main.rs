@@ -52,6 +52,7 @@ fn main() -> AppResult<()> {
         config.image.as_deref(),
         config.video.as_deref(),
         config.mode,
+        !config.no_loop,
     )?;
 
     let connection = Connection::connect_to_env()?;

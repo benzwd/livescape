@@ -1,6 +1,5 @@
 use std::{cell::RefCell, path::Path, rc::Rc};
 
-use crate::video::player::VideoPlayer;
 use image::DynamicImage;
 
 use crate::AppResult;
@@ -9,6 +8,8 @@ use crate::renderers::{
     WallpaperRenderer, gradient::GradientRenderer, image::ImageRenderer, scale::ScaleMode,
     video::VideoRenderer,
 };
+
+use crate::video::player::VideoPlayer;
 
 pub(crate) enum WallpaperSource {
     Gradient,
@@ -29,6 +30,7 @@ impl WallpaperSource {
         image_path: Option<&Path>,
         video_path: Option<&Path>,
         mode: ScaleMode,
+        looping: bool,
     ) -> AppResult<Self> {
         match (image_path, video_path) {
             (Some(path), None) => {
@@ -49,7 +51,7 @@ impl WallpaperSource {
             (None, Some(path)) => {
                 println!("Loading video: {}", path.display(),);
 
-                let player = VideoPlayer::open(path)?;
+                let player = VideoPlayer::open(path, looping)?;
 
                 println!("Scale mode: {:?}", mode);
 
