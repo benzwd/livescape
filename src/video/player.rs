@@ -2,7 +2,7 @@ use std::{path::Path, rc::Rc, time::Duration};
 
 use crossbeam_channel::TryRecvError;
 
-use image::DynamicImage;
+use ffmpeg_next::frame::Video;
 
 use crate::AppResult;
 
@@ -18,7 +18,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(5);
 pub(crate) struct VideoPlayer {
     worker: DecodeWorker,
 
-    current_frame: Rc<DynamicImage>,
+    current_frame: Rc<Video>,
 
     next_frame: Option<DecodedFrame>,
 
@@ -43,7 +43,7 @@ impl VideoPlayer {
             }
         };
 
-        let current_frame = Rc::new(DynamicImage::ImageRgb8(first_frame.image));
+        let current_frame = Rc::new(first_frame.image);
 
         Ok(Self {
             worker,
@@ -70,7 +70,9 @@ impl VideoPlayer {
 
                     Ok(DecodeMessage::Finished) => {
                         self.finished = true;
+
                         println!("Video playback finished");
+
                         break;
                     }
 
@@ -100,7 +102,7 @@ impl VideoPlayer {
         }
 
         if let Some(frame) = latest_frame {
-            self.current_frame = Rc::new(DynamicImage::ImageRgb8(frame.image));
+            self.current_frame = Rc::new(frame.image);
 
             self.generation += 1;
         }
@@ -124,7 +126,7 @@ impl VideoPlayer {
         }
     }
 
-    pub(crate) fn current_frame(&self) -> Rc<DynamicImage> {
+    pub(crate) fn current_frame(&self) -> Rc<Video> {
         Rc::clone(&self.current_frame)
     }
 

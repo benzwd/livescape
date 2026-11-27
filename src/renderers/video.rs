@@ -1,5 +1,7 @@
 use std::{cell::RefCell, rc::Rc};
 
+use ffmpeg_next::format::Pixel;
+
 use crate::{
     AppResult,
     video::{player::VideoPlayer, scaler::VideoScaler},
@@ -7,12 +9,22 @@ use crate::{
 
 use super::{Frame, WallpaperRenderer, scale::ScaleMode};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ScalerKey {
+    source_width: u32,
+    source_height: u32,
+    source_format: Pixel,
+
+    target_width: u32,
+    target_height: u32,
+}
+
 pub(crate) struct VideoRenderer {
     player: Rc<RefCell<VideoPlayer>>,
     mode: ScaleMode,
 
     scaler: Option<VideoScaler>,
-    scaler_dimensions: Option<(u32, u32, u32, u32)>,
+    scaler_key: Option<ScalerKey>,
 
     cached_generation: Option<u64>,
 }
@@ -23,42 +35,43 @@ impl VideoRenderer {
             player,
             mode,
             scaler: None,
-            scaler_dimensions: None,
+            scaler_key: None,
             cached_generation: None,
         }
     }
 
     fn draw(&mut self, frame: &mut Frame<'_>) -> AppResult<()> {
-        let (generation, image) = {
+        let (generation, source) = {
             let player = self.player.borrow();
 
             (player.generation(), player.current_frame())
         };
 
-        let rgb = image.as_rgb8().ok_or("Expected RGB24 video frame")?;
-
         let width = frame.width as u32;
         let height = frame.height as u32;
 
-        let dimensions = (rgb.width(), rgb.height(), width, height);
+        let key = ScalerKey {
+            source_width: source.width(),
+            source_height: source.height(),
+            source_format: source.format(),
 
-        if self.scaler_dimensions != Some(dimensions) {
-            self.scaler = Some(VideoScaler::new(
-                rgb.width(),
-                rgb.height(),
-                width,
-                height,
-                self.mode,
-            )?);
+            target_width: width,
+            target_height: height,
+        };
 
-            self.scaler_dimensions = Some(dimensions);
+        if self.scaler_key != Some(key) {
+            self.scaler = Some(VideoScaler::new(source.as_ref(), width, height, self.mode)?);
+
+            self.scaler_key = Some(key);
             self.cached_generation = None;
+
+            println!("Video scaler initialized: {:?}", key,);
         }
 
         let scaler = self.scaler.as_mut().expect("Video scaler unavailable");
 
         if self.cached_generation != Some(generation) {
-            scaler.scale(rgb)?;
+            scaler.scale(source.as_ref())?;
 
             self.cached_generation = Some(generation);
         }

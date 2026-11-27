@@ -9,14 +9,13 @@ use image::RgbImage;
 use crate::AppResult;
 
 pub(crate) struct DecodedFrame {
-    pub(crate) image: RgbImage,
+    pub(crate) image: frame::Video,
     pub(crate) timestamp: f64,
 }
 
 pub(crate) struct VideoDecoder {
     input: format::context::Input,
     decoder: codec::decoder::Video,
-    scaler: scaling::Context,
 
     stream_index: usize,
     time_base: f64,
@@ -57,26 +56,15 @@ impl VideoDecoder {
 
         println!("Video resolution: {}x{}", decoder.width(), decoder.height(),);
 
-        println!("Video pixel format: {:?}", decoder.format());
+        println!("Video pixel format: {:?}", decoder.format(),);
 
         println!("Video average frame rate: {:?}", stream.avg_frame_rate(),);
 
         println!("Video time base: {:?}", stream.time_base(),);
 
-        let scaler = scaling::Context::get(
-            decoder.format(),
-            decoder.width(),
-            decoder.height(),
-            Pixel::RGB24,
-            decoder.width(),
-            decoder.height(),
-            scaling::flag::Flags::BILINEAR,
-        )?;
-
         Ok(Self {
             input,
             decoder,
-            scaler,
             stream_index,
             time_base,
             frame_duration,
@@ -103,14 +91,6 @@ impl VideoDecoder {
         self.eof_sent = false;
 
         Ok(())
-    }
-
-    fn convert_frame(&mut self, decoded: &frame::Video) -> AppResult<RgbImage> {
-        let mut rgb = frame::Video::empty();
-
-        self.scaler.run(decoded, &mut rgb)?;
-
-        frame_to_image(&rgb)
     }
 
     fn frame_timestamp(&mut self, decoded: &frame::Video) -> f64 {
@@ -153,9 +133,10 @@ impl VideoDecoder {
                 Ok(()) => {
                     let timestamp = self.frame_timestamp(&decoded);
 
-                    let image = self.convert_frame(&decoded)?;
-
-                    return Ok(Some(DecodedFrame { image, timestamp }));
+                    return Ok(Some(DecodedFrame {
+                        image: decoded,
+                        timestamp,
+                    }));
                 }
 
                 Err(ffmpeg::Error::Eof) => {
@@ -195,9 +176,25 @@ impl VideoDecoder {
     }
 
     pub(crate) fn decode_first_frame(&mut self) -> AppResult<RgbImage> {
-        let frame = self.next_frame()?.ok_or("No video frame available")?;
+        let decoded = self.next_frame()?.ok_or("No video frame available")?;
 
-        Ok(frame.image)
+        let source = decoded.image;
+
+        let mut scaler = scaling::Context::get(
+            source.format(),
+            source.width(),
+            source.height(),
+            Pixel::RGB24,
+            source.width(),
+            source.height(),
+            scaling::flag::Flags::BILINEAR,
+        )?;
+
+        let mut rgb = frame::Video::empty();
+
+        scaler.run(&source, &mut rgb)?;
+
+        frame_to_image(&rgb)
     }
 }
 
