@@ -33,4 +33,7 @@ pub(crate) struct Config {
 
     #[arg(long)]
     pub(crate) test_egl: bool,
+
+    #[arg(long, conflicts_with = "test_egl")]
+    pub(crate) test_shader: bool,
 }

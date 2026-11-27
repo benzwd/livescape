@@ -24,6 +24,7 @@ use crate::buffer::{init_pending_buffers, resize_pending_buffers};
 
 use crate::config::Config;
 use crate::gpu::egl::EglContext;
+use crate::gpu::gradient::test_gradient;
 use crate::renderer::render_all;
 use crate::signals::init_signals;
 use crate::source::WallpaperSource;
@@ -42,6 +43,16 @@ fn main() -> AppResult<()> {
         let egl = EglContext::new(&connection)?;
 
         egl.test_render()?;
+
+        return Ok(());
+    }
+
+    if config.test_shader {
+        let connection = Connection::connect_to_env()?;
+
+        let egl = EglContext::new(&connection)?;
+
+        test_gradient(&egl)?;
 
         return Ok(());
     }
