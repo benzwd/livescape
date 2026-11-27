@@ -4,8 +4,10 @@ use glow::HasContext;
 
 use khronos_egl as egl;
 
+use wayland_client::protocol::wl_surface::WlSurface;
 use wayland_client::{Connection, Proxy};
 
+use super::window::EglWindow;
 use crate::AppResult;
 
 type EglApi = egl::DynamicInstance<egl::EGL1_5>;
@@ -16,6 +18,7 @@ pub(crate) struct EglContext {
     display: egl::Display,
     context: egl::Context,
     surface: egl::Surface,
+    config: egl::Config,
 
     pub(crate) gl: glow::Context,
 
@@ -44,7 +47,7 @@ impl EglContext {
 
         let config_attributes = [
             egl::SURFACE_TYPE,
-            egl::PBUFFER_BIT,
+            egl::PBUFFER_BIT | egl::WINDOW_BIT,
             egl::RENDERABLE_TYPE,
             egl::OPENGL_ES3_BIT,
             egl::RED_SIZE,
@@ -104,11 +107,82 @@ impl EglContext {
         Ok(Self {
             egl,
             display,
+            config,
             context,
             surface,
             gl,
             _connection: connection.clone(),
         })
+    }
+
+    pub(crate) fn create_window(
+        &self,
+        surface: &WlSurface,
+        width: u32,
+        height: u32,
+    ) -> AppResult<EglWindow> {
+        let native = EglWindow::create_native(surface, width, height)?;
+
+        let attributes = [egl::NONE];
+
+        let egl_surface = unsafe {
+            self.egl.create_window_surface(
+                self.display,
+                self.config,
+                native.ptr().cast_mut().cast::<c_void>(),
+                Some(&attributes),
+            )?
+        };
+
+        println!("EGL window created: {}x{}", width, height,);
+
+        Ok(EglWindow::new(egl_surface, native, width, height))
+    }
+
+    pub(crate) fn make_window_current(&self, window: &EglWindow) -> AppResult<()> {
+        self.egl.make_current(
+            self.display,
+            Some(window.surface),
+            Some(window.surface),
+            Some(self.context),
+        )?;
+
+        Ok(())
+    }
+
+    pub(crate) fn swap_buffers(&self, window: &EglWindow) -> AppResult<()> {
+        self.egl.swap_buffers(self.display, window.surface)?;
+
+        Ok(())
+    }
+
+    pub(crate) fn set_swap_interval(&self, interval: i32) -> AppResult<()> {
+        self.egl.swap_interval(self.display, interval)?;
+
+        Ok(())
+    }
+
+    pub(crate) fn destroy_window(&self, window: EglWindow) -> AppResult<()> {
+        self.make_pbuffer_current()?;
+
+        self.egl.destroy_surface(self.display, window.surface)?;
+
+        drop(window);
+
+        println!("EGL window destroyed");
+
+        Ok(())
+    }
+
+    pub(crate) fn make_pbuffer_current(&self) -> AppResult<()> {
+        self.egl.make_current(
+            self.display,
+            Some(self.surface),
+            Some(self.surface),
+            Some(self.context),
+        )?;
+
+        Ok(())
     }
 
     pub(crate) fn test_render(&self) -> AppResult<()> {

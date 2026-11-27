@@ -24,6 +24,7 @@ use crate::buffer::{init_pending_buffers, resize_pending_buffers};
 
 use crate::config::Config;
 use crate::gpu::egl::EglContext;
+use crate::gpu::engine::GpuEngine;
 use crate::gpu::gradient::test_gradient;
 use crate::renderer::render_all;
 use crate::signals::init_signals;
@@ -36,7 +37,7 @@ type AppResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn main() -> AppResult<()> {
     let config = Config::parse();
-
+    let use_gpu = config.test_egl_wallpaper;
     if config.test_egl {
         let connection = Connection::connect_to_env()?;
 
@@ -111,33 +112,64 @@ fn main() -> AppResult<()> {
 
     wayland_source.insert(event_loop.handle())?;
 
+    let egl = if use_gpu {
+        Some(EglContext::new(&connection)?)
+    } else {
+        None
+    };
+
+    let mut gpu = match egl.as_ref() {
+        Some(egl) => Some(GpuEngine::new(egl)?),
+        None => None,
+    };
+
     while state.running {
+        if let Some(gpu) = gpu.as_mut() {
+            gpu.cleanup_inactive(&state)?;
+        }
+
         state.cleanup_inactive_wallpapers();
 
         sync_surfaces(&mut state, &qhandle)?;
 
-        let time = state.start_time.elapsed().as_secs_f64();
+        let timeout = if let Some(gpu) = gpu.as_mut() {
+            gpu.sync_windows(&mut state)?;
 
-        if state.source.update(time)? {
-            for wallpaper in &mut state.wallpapers {
-                wallpaper.dirty = true;
+            gpu.render_all(&mut state, &qhandle)?;
+
+            gpu.next_timeout(&state)
+        } else {
+            let time = state.start_time.elapsed().as_secs_f64();
+
+            if state.source.update(time)? {
+                for wallpaper in &mut state.wallpapers {
+                    wallpaper.dirty = true;
+                }
             }
-        }
 
-        resize_pending_buffers(&mut state);
+            resize_pending_buffers(&mut state);
 
-        init_pending_buffers(&mut state, &qhandle)?;
+            init_pending_buffers(&mut state, &qhandle)?;
 
-        for wallpaper in &mut state.wallpapers {
-            wallpaper.cleanup_retired_buffers();
-        }
+            for wallpaper in &mut state.wallpapers {
+                wallpaper.cleanup_retired_buffers();
+            }
 
-        render_all(&mut state, &qhandle);
+            render_all(&mut state, &qhandle);
 
-        let timeout = scheduler::next_timeout(&state);
+            scheduler::next_timeout(&state)
+        };
 
         event_loop.dispatch(timeout, &mut state)?;
     }
+
+    if let Some(mut engine) = gpu.take() {
+        engine.shutdown()?;
+        drop(engine);
+    }
+
+    drop(gpu);
+    drop(egl);
 
     println!("Cleaning up wallpapers...");
 
