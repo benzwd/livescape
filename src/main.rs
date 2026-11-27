@@ -48,7 +48,11 @@ fn main() -> AppResult<()> {
         return Ok(());
     }
 
-    let source = WallpaperSource::load(config.image.as_deref(), config.mode)?;
+    let source = WallpaperSource::load(
+        config.image.as_deref(),
+        config.video.as_deref(),
+        config.mode,
+    )?;
 
     let connection = Connection::connect_to_env()?;
 

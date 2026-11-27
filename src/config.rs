@@ -20,4 +20,7 @@ pub(crate) struct Config {
 
     #[arg(long, conflicts_with = "image")]
     pub(crate) decode_video: Option<PathBuf>,
+
+    #[arg(long, conflicts_with_all = ["image", "decode_video"])]
+    pub(crate) video: Option<PathBuf>,
 }
