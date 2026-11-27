@@ -70,9 +70,15 @@ pub(crate) fn render_frame(state: &mut AppState, qhandle: &QueueHandle<AppState>
     surface.frame(qhandle, wallpaper.id);
     surface.commit();
 
-    wallpaper
-        .stats
-        .record_frame(render_time, wallpaper.buffer_size / 4, wallpaper.id);
+    wallpaper.dirty = false;
+
+    if wallpaper.renderer.is_animated() {
+        wallpaper
+            .stats
+            .record_frame(render_time, wallpaper.buffer_size / 4, wallpaper.id);
+    } else {
+        println!("Static wallpaper presented: {:?}", wallpaper.id,);
+    }
 }
 
 pub(crate) fn render_all(state: &mut AppState, qhandle: &QueueHandle<AppState>) {

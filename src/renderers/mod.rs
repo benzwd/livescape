@@ -1,4 +1,5 @@
 pub(crate) mod gradient;
+pub(crate) mod image;
 
 pub(crate) struct Frame<'a> {
     pub(crate) pixels: &'a mut [u8],
@@ -11,4 +12,8 @@ pub(crate) trait WallpaperRenderer {
     fn initialize(&mut self, frame: &mut Frame<'_>);
 
     fn render(&mut self, frame: &mut Frame<'_>, time: f32);
+
+    fn is_animated(&self) -> bool {
+        true
+    }
 }

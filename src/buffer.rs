@@ -123,6 +123,8 @@ pub(crate) fn init_pending_buffers(
             wallpaper.initialize_buffer(index);
         }
 
+        wallpaper.dirty = true;
+
         wallpaper.stats = RenderStats::new();
         if first_initialization {
             wallpaper.frame_ready = true;

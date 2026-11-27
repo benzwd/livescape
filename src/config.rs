@@ -1,4 +1,5 @@
 use clap::Parser;
+use std::path::PathBuf;
 
 #[derive(Parser, Debug)]
 #[command(name = "rustwall", version, about)]
@@ -8,4 +9,7 @@ pub(crate) struct Config {
 
     #[arg(long)]
     pub(crate) output: Option<String>,
+
+    #[arg(long)]
+    pub(crate) image: Option<PathBuf>,
 }

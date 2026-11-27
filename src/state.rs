@@ -11,10 +11,13 @@ use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLay
 
 use crate::config::Config;
 use crate::output::{Output, OutputId};
+use crate::source::WallpaperSource;
 use crate::wallpaper::{WallpaperId, WallpaperSurface};
 
 pub(crate) struct AppState {
     next_wallpaper_id: u64,
+
+    pub(crate) source: WallpaperSource,
 
     pub(crate) running: bool,
     pub(crate) compositor: Option<WlCompositor>,
@@ -34,9 +37,11 @@ pub(crate) struct AppState {
 }
 
 impl AppState {
-    pub(crate) fn new(config: Config) -> Self {
+    pub(crate) fn new(config: Config, source: WallpaperSource) -> Self {
         Self {
             next_wallpaper_id: 0,
+
+            source,
 
             running: true,
             compositor: None,

@@ -4,7 +4,7 @@ use memmap2::MmapMut;
 
 use crate::buffer::{RenderBuffer, RetiredBuffers};
 use crate::output::OutputId;
-use crate::renderers::{Frame, WallpaperRenderer, gradient::GradientRenderer};
+use crate::renderers::{Frame, WallpaperRenderer};
 use crate::stats::RenderStats;
 use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_surface::WlSurface;
@@ -49,10 +49,15 @@ pub(crate) struct WallpaperSurface {
     pub(crate) viewport: Option<WpViewport>,
     pub(crate) preferred_scale_120: Option<u32>,
     pub(crate) renderer: Box<dyn WallpaperRenderer>,
+    pub(crate) dirty: bool,
 }
 
 impl WallpaperSurface {
-    pub(crate) fn new(id: WallpaperId, output_id: OutputId) -> Self {
+    pub(crate) fn new(
+        id: WallpaperId,
+        output_id: OutputId,
+        renderer: Box<dyn WallpaperRenderer>,
+    ) -> Self {
         Self {
             id,
             output_id,
@@ -84,7 +89,8 @@ impl WallpaperSurface {
             fractional_scale: None,
             viewport: None,
             preferred_scale_120: None,
-            renderer: Box::new(GradientRenderer),
+            renderer,
+            dirty: true,
         }
     }
 
@@ -94,12 +100,13 @@ impl WallpaperSurface {
 
     pub(crate) fn can_render(&self) -> bool {
         self.active
+            && self.scaling_ready()
             && self.frame_ready
             && self.mmap.is_some()
             && self.width > 0
             && self.height > 0
             && !self.needs_resize()
-            && self.scaling_ready()
+            && (self.renderer.is_animated() || self.dirty)
             && self.buffers.iter().any(|buffer| !buffer.busy)
     }
 

@@ -118,7 +118,9 @@ pub(crate) fn sync_surfaces(
     for (output_id, output_proxy, output_name, scale) in selected_outputs {
         let id = state.allocate_wallpaper_id();
 
-        let mut wallpaper = WallpaperSurface::new(id, output_id);
+        let renderer = state.source.create_renderer();
+
+        let mut wallpaper = WallpaperSurface::new(id, output_id, renderer);
 
         wallpaper.scale = scale.max(1);
 
@@ -310,6 +312,8 @@ impl Dispatch<ZwlrLayerSurfaceV1, WallpaperId> for AppState {
                 wallpaper.width = width;
                 wallpaper.height = height;
 
+                wallpaper.dirty = true;
+
                 if let Some(scale) = wallpaper.pending_output_scale.take()
                     && wallpaper.scale != scale
                 {
@@ -498,6 +502,7 @@ impl Dispatch<WlSurface, WallpaperId> for AppState {
             let scale = factor.max(1);
 
             wallpaper.pending_output_scale = None;
+            wallpaper.dirty = true;
 
             if wallpaper.scale != scale {
                 println!(
@@ -547,6 +552,7 @@ impl Dispatch<WpFractionalScaleV1, WallpaperId> for AppState {
                 );
 
                 wallpaper.preferred_scale_120 = Some(scale);
+                wallpaper.dirty = true;
             }
         }
     }

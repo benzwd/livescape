@@ -5,6 +5,7 @@ mod renderer;
 mod renderers;
 mod scheduler;
 mod signals;
+mod source;
 mod state;
 mod stats;
 mod wallpaper;
@@ -22,6 +23,7 @@ use crate::buffer::{init_pending_buffers, resize_pending_buffers};
 use crate::config::Config;
 use crate::renderer::render_all;
 use crate::signals::init_signals;
+use crate::source::WallpaperSource;
 use crate::state::AppState;
 use crate::wayland::sync_surfaces;
 
@@ -30,9 +32,11 @@ type AppResult<T> = Result<T, Box<dyn std::error::Error>>;
 fn main() -> AppResult<()> {
     let config = Config::parse();
 
+    let source = WallpaperSource::load(config.image.as_deref())?;
+
     let connection = Connection::connect_to_env()?;
 
-    let mut state = AppState::new(config);
+    let mut state = AppState::new(config, source);
 
     let mut event_loop: EventLoop<AppState> = EventLoop::try_new()?;
     init_signals(&event_loop.handle())?;
