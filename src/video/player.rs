@@ -1,75 +1,57 @@
-use std::{path::Path, rc::Rc};
+use std::{path::Path, rc::Rc, time::Duration};
+
+use crossbeam_channel::TryRecvError;
 
 use image::DynamicImage;
 
 use crate::AppResult;
 
-use super::decoder::{DecodedFrame, VideoDecoder};
+use super::{
+    decoder::DecodedFrame,
+    worker::{DecodeMessage, DecodeWorker},
+};
+
+const MAX_MESSAGES_PER_UPDATE: usize = 8;
+
+const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
 pub(crate) struct VideoPlayer {
-    decoder: VideoDecoder,
+    worker: DecodeWorker,
 
     current_frame: Rc<DynamicImage>,
-    current_timestamp: f64,
 
     next_frame: Option<DecodedFrame>,
 
     generation: u64,
-
-    looping: bool,
-    loop_start: f64,
-    loop_count: u64,
 
     finished: bool,
 }
 
 impl VideoPlayer {
     pub(crate) fn open(path: &Path, looping: bool) -> AppResult<Self> {
-        let mut decoder = VideoDecoder::open(path)?;
+        let worker = DecodeWorker::spawn(path, looping)?;
 
-        let first_frame = decoder.next_frame()?.ok_or("No video frame available")?;
+        let first_frame = match worker.receiver().recv()? {
+            DecodeMessage::Frame(frame) => frame,
 
-        let current_timestamp = first_frame.timestamp;
+            DecodeMessage::Finished => {
+                return Err("No video frame available".into());
+            }
+
+            DecodeMessage::Error(error) => {
+                return Err(error.into());
+            }
+        };
 
         let current_frame = Rc::new(DynamicImage::ImageRgb8(first_frame.image));
 
-        let next_frame = decoder.next_frame()?;
-
-        println!("Video looping: {}", looping);
-
         Ok(Self {
-            decoder,
+            worker,
             current_frame,
-            current_timestamp,
-            next_frame,
+            next_frame: None,
             generation: 0,
-            looping,
-            loop_start: 0.0,
-            loop_count: 0,
             finished: false,
         })
-    }
-
-    fn restart(&mut self) -> AppResult<()> {
-        self.decoder.rewind()?;
-
-        let first_frame = self
-            .decoder
-            .next_frame()?
-            .ok_or("No video frame after rewind")?;
-
-        self.current_timestamp = first_frame.timestamp;
-
-        self.current_frame = Rc::new(DynamicImage::ImageRgb8(first_frame.image));
-
-        self.next_frame = self.decoder.next_frame()?;
-
-        self.generation += 1;
-        self.loop_count += 1;
-
-        println!("Video loop restarted: {}", self.loop_count,);
-
-        Ok(())
     }
 
     pub(crate) fn update(&mut self, time: f64) -> AppResult<()> {
@@ -77,41 +59,69 @@ impl VideoPlayer {
             return Ok(());
         }
 
-        let playback_time = (time - self.loop_start).max(0.0);
+        let mut latest_frame = None;
 
-        while self
-            .next_frame
-            .as_ref()
-            .is_some_and(|frame| frame.timestamp <= playback_time)
-        {
-            let frame = self.next_frame.take().expect("Next frame unavailable");
+        for _ in 0..MAX_MESSAGES_PER_UPDATE {
+            if self.next_frame.is_none() {
+                match self.worker.receiver().try_recv() {
+                    Ok(DecodeMessage::Frame(frame)) => {
+                        self.next_frame = Some(frame);
+                    }
 
-            self.current_timestamp = frame.timestamp;
+                    Ok(DecodeMessage::Finished) => {
+                        self.finished = true;
+                        println!("Video playback finished");
+                        break;
+                    }
 
+                    Ok(DecodeMessage::Error(error)) => {
+                        return Err(error.into());
+                    }
+
+                    Err(TryRecvError::Empty) => {
+                        break;
+                    }
+
+                    Err(TryRecvError::Disconnected) => {
+                        return Err("Decode worker disconnected".into());
+                    }
+                }
+            }
+
+            let Some(frame) = self.next_frame.as_ref() else {
+                break;
+            };
+
+            if frame.timestamp > time {
+                break;
+            }
+
+            latest_frame = self.next_frame.take();
+        }
+
+        if let Some(frame) = latest_frame {
             self.current_frame = Rc::new(DynamicImage::ImageRgb8(frame.image));
 
             self.generation += 1;
-
-            self.next_frame = self.decoder.next_frame()?;
-        }
-
-        if self.next_frame.is_none() {
-            let duration = self.current_timestamp + self.decoder.frame_duration();
-
-            if playback_time >= duration {
-                if self.looping {
-                    self.restart()?;
-
-                    self.loop_start = time;
-                } else {
-                    self.finished = true;
-
-                    println!("Video playback finished");
-                }
-            }
         }
 
         Ok(())
+    }
+
+    pub(crate) fn next_timeout(&self, time: f64) -> Option<Duration> {
+        if self.finished {
+            return None;
+        }
+
+        match self.next_frame.as_ref() {
+            Some(frame) => {
+                let remaining = (frame.timestamp - time).max(0.0);
+
+                Some(Duration::from_secs_f64(remaining))
+            }
+
+            None => Some(POLL_INTERVAL),
+        }
     }
 
     pub(crate) fn current_frame(&self) -> Rc<DynamicImage> {

@@ -1,3 +1,4 @@
+use std::time::Duration;
 use std::{cell::RefCell, path::Path, rc::Rc};
 
 use image::DynamicImage;
@@ -90,6 +91,14 @@ impl WallpaperSource {
             }
 
             _ => Ok(false),
+        }
+    }
+
+    pub(crate) fn next_timeout(&self, time: f64) -> Option<Duration> {
+        match self {
+            Self::Video { player, .. } => player.borrow().next_timeout(time),
+
+            _ => None,
         }
     }
 }

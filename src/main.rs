@@ -16,11 +16,11 @@ use std::time::Instant;
 
 use calloop::EventLoop;
 use calloop_wayland_source::WaylandSource;
-
 use clap::Parser;
 use wayland_client::Connection;
 
 use crate::buffer::{init_pending_buffers, resize_pending_buffers};
+
 use crate::config::Config;
 use crate::renderer::render_all;
 use crate::signals::init_signals;
@@ -48,6 +48,10 @@ fn main() -> AppResult<()> {
         return Ok(());
     }
 
+    let mut event_loop: EventLoop<AppState> = EventLoop::try_new()?;
+
+    init_signals(&event_loop.handle())?;
+
     let source = WallpaperSource::load(
         config.image.as_deref(),
         config.video.as_deref(),
@@ -59,10 +63,8 @@ fn main() -> AppResult<()> {
 
     let mut state = AppState::new(config, source);
 
-    let mut event_loop: EventLoop<AppState> = EventLoop::try_new()?;
-    init_signals(&event_loop.handle())?;
-
     let mut event_queue = connection.new_event_queue();
+
     let qhandle = event_queue.handle();
 
     let _registry = connection.display().get_registry(&qhandle, ());
@@ -113,6 +115,8 @@ fn main() -> AppResult<()> {
         event_loop.dispatch(timeout, &mut state)?;
     }
 
+    println!("Cleaning up wallpapers...");
+
     for wallpaper in &mut state.wallpapers {
         wallpaper.destroy();
     }
@@ -122,6 +126,8 @@ fn main() -> AppResult<()> {
     if let Err(error) = connection.flush() {
         eprintln!("Failed to flush final Wayland requests: {error}");
     }
+
+    drop(state);
 
     println!("Rustwall stopped successfully");
 
