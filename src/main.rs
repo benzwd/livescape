@@ -25,6 +25,7 @@ use crate::buffer::{init_pending_buffers, resize_pending_buffers};
 
 use crate::backend::RenderBackend;
 use crate::config::Config;
+use crate::gpu::cuda::driver::test_cuda;
 use crate::gpu::egl::EglContext;
 use crate::gpu::engine::GpuEngine;
 use crate::gpu::gradient::test_gradient;
@@ -41,6 +42,10 @@ type AppResult<T> = Result<T, Box<dyn std::error::Error>>;
 fn main() -> AppResult<()> {
     let config = Config::parse();
     config.validate()?;
+
+    if config.test_cuda {
+        return test_cuda();
+    }
 
     println!("Rendering backend: {:?}", config.backend);
     if config.test_egl {

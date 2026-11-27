@@ -43,6 +43,9 @@ pub(crate) struct Config {
 
     #[arg(long, conflicts_with_all = ["test_egl", "test_shader", "image", "video", "decode_video"])]
     pub(crate) test_nv12: Option<PathBuf>,
+ 
+    #[arg(long, conflicts_with_all = ["test_egl", "test_shader", "test_nv12", "decode_video", "image", "video"])]
+    pub(crate) test_cuda: bool,
 }
 
 impl Config {

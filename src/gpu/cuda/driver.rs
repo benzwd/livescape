@@ -1,0 +1,159 @@
+use std::{
+    ffi::{CStr, c_char, c_int},
+    ptr,
+};
+
+use libloading::Library;
+
+use crate::AppResult;
+
+use super::ffi::*;
+
+pub(crate) struct CudaDriver {
+    cu_init: CuInit,
+    cu_driver_get_version: CuDriverGetVersion,
+    cu_device_get_count: CuDeviceGetCount,
+    cu_device_get: CuDeviceGet,
+    cu_device_get_name: CuDeviceGetName,
+    cu_get_error_name: CuGetErrorName,
+    cu_get_error_string: CuGetErrorString,
+
+    _library: Library,
+}
+
+impl CudaDriver {
+    pub(crate) fn new() -> AppResult<Self> {
+        let library = unsafe { Library::new("libcuda.so.1")? };
+
+        let driver = unsafe {
+            Self {
+                cu_init: *library.get::<CuInit>(b"cuInit\0")?,
+
+                cu_driver_get_version: *library
+                    .get::<CuDriverGetVersion>(b"cuDriverGetVersion\0")?,
+
+                cu_device_get_count: *library.get::<CuDeviceGetCount>(b"cuDeviceGetCount\0")?,
+
+                cu_device_get: *library.get::<CuDeviceGet>(b"cuDeviceGet\0")?,
+
+                cu_device_get_name: *library.get::<CuDeviceGetName>(b"cuDeviceGetName\0")?,
+
+                cu_get_error_name: *library.get::<CuGetErrorName>(b"cuGetErrorName\0")?,
+
+                cu_get_error_string: *library.get::<CuGetErrorString>(b"cuGetErrorString\0")?,
+
+                _library: library,
+            }
+        };
+
+        let result = unsafe { (driver.cu_init)(0) };
+
+        driver.check(result)?;
+
+        println!("CUDA Driver API initialized");
+
+        Ok(driver)
+    }
+
+    fn check(&self, result: CuResult) -> AppResult<()> {
+        if result == CUDA_SUCCESS {
+            return Ok(());
+        }
+
+        let mut name: *const c_char = ptr::null();
+        let mut description: *const c_char = ptr::null();
+
+        let name_result = unsafe { (self.cu_get_error_name)(result, &mut name) };
+
+        let description_result = unsafe { (self.cu_get_error_string)(result, &mut description) };
+
+        let name = if name_result == CUDA_SUCCESS && !name.is_null() {
+            unsafe { CStr::from_ptr(name) }
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            "UNKNOWN_CUDA_ERROR".to_owned()
+        };
+
+        let description = if description_result == CUDA_SUCCESS && !description.is_null() {
+            unsafe { CStr::from_ptr(description) }
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            "Unknown CUDA error".to_owned()
+        };
+
+        Err(format!("CUDA error {result}: {name} ({description})").into())
+    }
+
+    pub(crate) fn driver_version(&self) -> AppResult<i32> {
+        let mut version: c_int = 0;
+
+        let result = unsafe { (self.cu_driver_get_version)(&mut version) };
+
+        self.check(result)?;
+
+        Ok(version)
+    }
+
+    pub(crate) fn device_count(&self) -> AppResult<i32> {
+        let mut count: c_int = 0;
+
+        let result = unsafe { (self.cu_device_get_count)(&mut count) };
+
+        self.check(result)?;
+
+        Ok(count)
+    }
+
+    pub(crate) fn device_name(&self, ordinal: i32) -> AppResult<String> {
+        let mut device: CuDevice = 0;
+
+        let result = unsafe { (self.cu_device_get)(&mut device, ordinal) };
+
+        self.check(result)?;
+
+        let mut name = [0 as c_char; 256];
+
+        let result =
+            unsafe { (self.cu_device_get_name)(name.as_mut_ptr(), name.len() as c_int, device) };
+
+        self.check(result)?;
+
+        name[255] = 0;
+
+        let name = unsafe { CStr::from_ptr(name.as_ptr()) };
+
+        Ok(name.to_string_lossy().into_owned())
+    }
+}
+
+pub(crate) fn test_cuda() -> AppResult<()> {
+    let driver = CudaDriver::new()?;
+
+    let version = driver.driver_version()?;
+
+    let major = version / 1000;
+    let minor = (version % 1000) / 10;
+
+    println!("CUDA Driver API version: {major}.{minor}");
+    println!("Raw CUDA version: {version}");
+
+    let count = driver.device_count()?;
+
+    println!("CUDA devices detected: {count}");
+
+    for ordinal in 0..count {
+        let name = driver.device_name(ordinal)?;
+
+        println!("CUDA device {ordinal}: {name}");
+    }
+
+    if count == 0 {
+        return Err("No CUDA device available".into());
+    }
+
+    println!("CUDA Driver API test successful");
+
+    Ok(())
+}

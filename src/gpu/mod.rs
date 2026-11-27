@@ -1,3 +1,4 @@
+pub(crate) mod cuda;
 pub(crate) mod egl;
 pub(crate) mod engine;
 pub(crate) mod gradient;
