@@ -1,3 +1,4 @@
+mod backend;
 mod buffer;
 mod config;
 mod gpu;
@@ -22,6 +23,7 @@ use wayland_client::Connection;
 
 use crate::buffer::{init_pending_buffers, resize_pending_buffers};
 
+use crate::backend::RenderBackend;
 use crate::config::Config;
 use crate::gpu::egl::EglContext;
 use crate::gpu::engine::GpuEngine;
@@ -38,15 +40,9 @@ type AppResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 fn main() -> AppResult<()> {
     let config = Config::parse();
-    let use_gpu = config.test_egl_wallpaper;
+    config.validate()?;
 
-    if config.test_egl_wallpaper
-        && config.video.is_some()
-        && config.hwdec == crate::video::hwaccel::HwDecode::None
-    {
-        return Err("GPU video rendering currently requires --hwdec cuda or auto".into());
-    }
-
+    println!("Rendering backend: {:?}", config.backend);
     if config.test_egl {
         let connection = Connection::connect_to_env()?;
 
@@ -104,7 +100,7 @@ fn main() -> AppResult<()> {
     }
 
     let connection = Connection::connect_to_env()?;
-
+    let backend = config.backend;
     let mut state = AppState::new(config, source);
 
     let mut event_queue = connection.new_event_queue();
@@ -130,11 +126,9 @@ fn main() -> AppResult<()> {
     let wayland_source = WaylandSource::new(connection.clone(), event_queue);
 
     wayland_source.insert(event_loop.handle())?;
-
-    let egl = if use_gpu {
-        Some(EglContext::new(&connection)?)
-    } else {
-        None
+    let egl = match backend {
+        RenderBackend::Shm => None,
+        RenderBackend::Egl => Some(EglContext::new(&connection)?),
     };
 
     let mut gpu = match egl.as_ref() {
