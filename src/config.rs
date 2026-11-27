@@ -1,6 +1,8 @@
 use clap::Parser;
 use std::path::PathBuf;
 
+use crate::renderers::scale::ScaleMode;
+
 #[derive(Parser, Debug)]
 #[command(name = "rustwall", version, about)]
 pub(crate) struct Config {
@@ -12,4 +14,7 @@ pub(crate) struct Config {
 
     #[arg(long)]
     pub(crate) image: Option<PathBuf>,
+
+    #[arg(long, value_enum, default_value = "fill")]
+    pub(crate) mode: ScaleMode,
 }

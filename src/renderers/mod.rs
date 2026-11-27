@@ -1,5 +1,6 @@
 pub(crate) mod gradient;
 pub(crate) mod image;
+pub(crate) mod scale;
 
 pub(crate) struct Frame<'a> {
     pub(crate) pixels: &'a mut [u8],

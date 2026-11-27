@@ -32,7 +32,7 @@ type AppResult<T> = Result<T, Box<dyn std::error::Error>>;
 fn main() -> AppResult<()> {
     let config = Config::parse();
 
-    let source = WallpaperSource::load(config.image.as_deref())?;
+    let source = WallpaperSource::load(config.image.as_deref(), config.mode)?;
 
     let connection = Connection::connect_to_env()?;
 
