@@ -1,0 +1,385 @@
+use std::time::Instant;
+
+use calloop::{EventLoop, ping::make_ping};
+use calloop_wayland_source::WaylandSource;
+use wayland_client::Connection;
+
+use crate::{
+    AppResult,
+    backend::RenderBackend,
+    buffer::{init_pending_buffers, resize_pending_buffers},
+    config::Config,
+    gpu::{cuda::driver::CudaDriver, egl::EglContext, engine::GpuEngine, transfer::GpuTransfer},
+    ipc::event_loop::init_ipc,
+    renderer::render_all,
+    scheduler,
+    signals::init_signals,
+    source::WallpaperSource,
+    source_loader::{LoadRequest, SourceLoader},
+    source_switch,
+    state::AppState,
+    wayland::sync_surfaces,
+};
+
+pub(crate) fn run(config: Config) -> AppResult<()> {
+    config.validate()?;
+
+    println!("Starting Rustwall daemon");
+
+    println!("Rendering backend: {:?}", config.backend,);
+
+    println!("GPU transfer strategy: {:?}", config.gpu_transfer,);
+
+    // -------------------------------------------------
+    // Event loop
+    // -------------------------------------------------
+
+    let mut event_loop: EventLoop<AppState> = EventLoop::try_new()?;
+
+    let handle = event_loop.handle();
+
+    // Initialize signals before spawning
+    // the video decoding worker.
+
+    init_signals(&handle)?;
+
+    // -------------------------------------------------
+    // IPC initialization
+    // -------------------------------------------------
+
+    let mut ipc_runtime = init_ipc(&handle)?;
+
+    // -------------------------------------------------
+    // Wallpaper source
+    // -------------------------------------------------
+
+    let source = WallpaperSource::load(
+        config.image.as_deref(),
+        config.video.as_deref(),
+        config.mode,
+        !config.no_loop,
+        config.hwdec,
+        config.gpu_transfer.frame_transfer(),
+    )?;
+
+    // -------------------------------------------------
+    // Wayland connection
+    // -------------------------------------------------
+
+    let connection = Connection::connect_to_env()?;
+
+    let backend = config.backend;
+
+    let gpu_transfer = config.gpu_transfer;
+
+    let mut state = AppState::new(config, source);
+
+    let mut event_queue = connection.new_event_queue();
+
+    let qhandle = event_queue.handle();
+
+    let _registry = connection.display().get_registry(&qhandle, ());
+
+    event_queue.roundtrip(&mut state)?;
+
+    event_queue.roundtrip(&mut state)?;
+
+    // -------------------------------------------------
+    // Output validation
+    // -------------------------------------------------
+
+    if let Some(target) = state.target_output.as_deref()
+        && !state
+            .outputs
+            .iter()
+            .any(|output| output.ready && output.name.as_deref() == Some(target))
+    {
+        return Err(format!("Output not found: {target}").into());
+    }
+
+    state.start_time = Instant::now();
+    state.reset_source_clock();
+
+    // -------------------------------------------------
+    // Wayland event source
+    // -------------------------------------------------
+
+    let wayland_source = WaylandSource::new(connection.clone(), event_queue);
+
+    wayland_source.insert(handle.clone())?;
+
+    // -------------------------------------------------
+    // EGL initialization
+    // -------------------------------------------------
+
+    let egl = match backend {
+        RenderBackend::Shm => None,
+
+        RenderBackend::Egl => Some(EglContext::new(&connection)?),
+    };
+
+    // -------------------------------------------------
+    // CUDA Driver API initialization
+    // -------------------------------------------------
+
+    let cuda_driver = match gpu_transfer {
+        GpuTransfer::Download => None,
+
+        GpuTransfer::Direct => Some(CudaDriver::new()?),
+    };
+
+    // -------------------------------------------------
+    // GPU rendering engine
+    // -------------------------------------------------
+
+    let mut gpu = match egl.as_ref() {
+        Some(egl) => Some(GpuEngine::new(
+            egl,
+            &state.source,
+            gpu_transfer,
+            cuda_driver.as_ref(),
+        )?),
+
+        None => None,
+    };
+
+    println!("Rustwall daemon initialized");
+
+    let (loader_ping, loader_ping_source) = make_ping()?;
+
+    handle.insert_source(loader_ping_source, |_, _, _state| {
+        // Wake up the main event loop.
+    })?;
+
+    let loader = SourceLoader::new(Some(loader_ping))?;
+
+    let mut loading = false;
+
+    // -------------------------------------------------
+    // Main event loop
+    // -------------------------------------------------
+
+    // -------------------------------------------------
+    // Main event loop
+    // -------------------------------------------------
+
+    while state.running {
+        // -------------------------------------------------
+        // Receive prepared wallpaper
+        // -------------------------------------------------
+
+        match loader.receiver().try_recv() {
+            Ok(message) => {
+                loading = false;
+
+                let id = message.id;
+
+                if !state.is_latest_request(id) {
+                    println!("Ignoring obsolete wallpaper request #{id}");
+
+                    drop(message);
+                } else {
+                    match message.result {
+                        Ok(prepared) => {
+                            let result = source_switch::apply_prepared(
+                                &mut state,
+                                gpu.as_mut(),
+                                message.path.clone(),
+                                prepared,
+                            );
+
+                            match result {
+                                Ok(()) => {
+                                    state.mark_completed(id, message.path);
+                                }
+
+                                Err(error) => {
+                                    eprintln!("Wallpaper activation failed: {error}");
+
+                                    state.mark_failed(id, message.path, error.to_string());
+                                }
+                            }
+                        }
+
+                        Err(error) => {
+                            eprintln!("Wallpaper loading failed: {error}");
+
+                            state.mark_failed(id, message.path, error);
+                        }
+                    }
+                }
+            }
+
+            Err(crossbeam_channel::TryRecvError::Empty) => {}
+
+            Err(crossbeam_channel::TryRecvError::Disconnected) => {
+                eprintln!("Source loader disconnected");
+
+                state.running = false;
+
+                break;
+            }
+        }
+
+        // -------------------------------------------------
+        // Submit pending wallpaper request
+        // -------------------------------------------------
+
+        if !loading && let Some(request) = state.take_wallpaper_request() {
+            let id = request.id;
+
+            let path = request.path;
+
+            println!("Submitting wallpaper request #{id}: {}", path.display(),);
+
+            let request = LoadRequest {
+                id,
+
+                path: path.clone(),
+
+                config: state.source_config,
+            };
+
+            match loader.submit(request) {
+                Ok(()) => {
+                    loading = true;
+
+                    state.mark_loading(id, path);
+                }
+
+                Err(error) => {
+                    eprintln!("Wallpaper submission failed: {error}");
+
+                    state.mark_failed(id, path, error.to_string());
+                }
+            }
+        }
+
+        // -------------------------------------------------
+        // Clean up inactive wallpapers
+        // -------------------------------------------------
+
+        if let Some(gpu) = gpu.as_mut() {
+            gpu.cleanup_inactive(&state)?;
+        }
+
+        state.cleanup_inactive_wallpapers();
+
+        // -------------------------------------------------
+        // Synchronize Wayland surfaces
+        // -------------------------------------------------
+
+        sync_surfaces(&mut state, &qhandle)?;
+
+        // -------------------------------------------------
+        // Update current source
+        // -------------------------------------------------
+
+        let time = state.source_elapsed();
+
+        if state.source.update(time)? {
+            for wallpaper in &mut state.wallpapers {
+                wallpaper.dirty = true;
+            }
+        }
+
+        // -------------------------------------------------
+        // Rendering
+        // -------------------------------------------------
+
+        let timeout = if let Some(gpu) = gpu.as_mut() {
+            // EGL / OpenGL backend
+
+            gpu.sync_windows(&mut state)?;
+
+            if gpu.update()? {
+                for wallpaper in &mut state.wallpapers {
+                    wallpaper.dirty = true;
+                }
+            }
+
+            gpu.render_all(&mut state, &qhandle)?;
+
+            gpu.next_timeout(&state)
+        } else {
+            // Shared memory backend
+
+            resize_pending_buffers(&mut state);
+
+            init_pending_buffers(&mut state, &qhandle)?;
+
+            for wallpaper in &mut state.wallpapers {
+                wallpaper.cleanup_retired_buffers();
+            }
+
+            render_all(&mut state, &qhandle);
+
+            scheduler::next_timeout(&state)
+        };
+
+        // -------------------------------------------------
+        // Dispatch events
+        // -------------------------------------------------
+
+        event_loop.dispatch(timeout, &mut state)?;
+    }
+
+    // -------------------------------------------------
+    // IPC shutdown
+    // -------------------------------------------------
+
+    ipc_runtime.shutdown();
+
+    drop(ipc_runtime);
+
+    drop(loader);
+
+    // -------------------------------------------------
+    // GPU shutdown
+    // -------------------------------------------------
+
+    if let Some(mut engine) = gpu.take() {
+        engine.shutdown()?;
+
+        drop(engine);
+    }
+
+    drop(gpu);
+
+    drop(cuda_driver);
+
+    drop(egl);
+
+    // -------------------------------------------------
+    // Wayland shutdown
+    // -------------------------------------------------
+
+    println!("Cleaning up wallpapers...");
+
+    for wallpaper in &mut state.wallpapers {
+        wallpaper.destroy();
+    }
+
+    state.wallpapers.clear();
+
+    if let Err(error) = connection.flush() {
+        eprintln!(
+            "Failed to flush final Wayland requests: \
+             {error}"
+        );
+    }
+
+    // -------------------------------------------------
+    // Application shutdown
+    // -------------------------------------------------
+
+    drop(state);
+
+    drop(handle);
+
+    drop(event_loop);
+
+    println!("Rustwall stopped successfully");
+
+    Ok(())
+}

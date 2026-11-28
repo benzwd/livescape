@@ -73,6 +73,8 @@ impl DecodeWorker {
 
 impl Drop for DecodeWorker {
     fn drop(&mut self) {
+        println!("Stopping video decode worker");
+
         self.stop.store(true, Ordering::Relaxed);
 
         if let Some(handle) = self.handle.take()
@@ -81,6 +83,7 @@ impl Drop for DecodeWorker {
             eprintln!("Decode worker panicked");
         }
 
+        println!("Video decode worker stopped");
         println!("Decode worker stopped");
     }
 }

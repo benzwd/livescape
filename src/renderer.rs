@@ -11,7 +11,7 @@ pub(crate) fn render_frame(state: &mut AppState, qhandle: &QueueHandle<AppState>
     }
 
     let frame_interval = state.frame_interval();
-    let time = state.start_time.elapsed().as_secs_f32();
+    let time = state.source_elapsed() as f32;
 
     let Some(wallpaper) = state.wallpaper_mut(id) else {
         return;
@@ -34,6 +34,15 @@ pub(crate) fn render_frame(state: &mut AppState, qhandle: &QueueHandle<AppState>
     let Some(index) = index else {
         return;
     };
+
+    let needs_initialization =
+        wallpaper.buffers[index].renderer_generation != Some(wallpaper.renderer_generation);
+
+    if needs_initialization {
+        wallpaper.initialize_buffer(index);
+
+        wallpaper.buffers[index].renderer_generation = Some(wallpaper.renderer_generation);
+    }
 
     wallpaper.advance_frame(now, frame_interval);
 

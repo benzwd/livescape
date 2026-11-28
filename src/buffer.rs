@@ -20,6 +20,7 @@ pub(crate) struct RenderBuffer {
     pub(crate) buffer: WlBuffer,
     pub(crate) offset: usize,
     pub(crate) busy: bool,
+    pub(crate) renderer_generation: Option<u64>,
 }
 
 pub(crate) struct RetiredBuffers {
@@ -68,6 +69,7 @@ pub(crate) fn init_buffers(
             buffer,
             offset,
             busy: false,
+            renderer_generation: None,
         });
     }
 
@@ -118,10 +120,6 @@ pub(crate) fn init_pending_buffers(
 
         let first_initialization = wallpaper.last_frame.is_none();
         init_buffers(shm, wallpaper, qhandle)?;
-
-        for index in 0..wallpaper.buffers.len() {
-            wallpaper.initialize_buffer(index);
-        }
 
         wallpaper.dirty = true;
 

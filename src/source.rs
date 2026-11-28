@@ -1,9 +1,10 @@
-use std::{cell::RefCell, path::Path, rc::Rc, time::Duration};
-
+use crate::source_config::SourceConfig;
 use image::DynamicImage;
+use std::{cell::RefCell, path::Path, rc::Rc, time::Duration};
 
 use crate::{
     AppResult,
+    prepared_source::PreparedSource,
     renderers::{
         WallpaperRenderer, gradient::GradientRenderer, image::ImageRenderer, scale::ScaleMode,
         video::VideoRenderer,
@@ -37,41 +38,16 @@ impl WallpaperSource {
         hwdec: HwDecode,
         transfer: FrameTransfer,
     ) -> AppResult<Self> {
-        match (image_path, video_path) {
-            (Some(path), None) => {
-                println!("Loading image: {}", path.display(),);
+        let config = SourceConfig {
+            mode,
+            looping,
+            hwdec,
+            transfer,
+        };
 
-                let image = DynamicImage::ImageRgb8(image::open(path)?.into_rgb8());
+        let prepared = PreparedSource::load(image_path, video_path, config)?;
 
-                println!("Image loaded: {}x{}", image.width(), image.height(),);
-
-                println!("Scale mode: {mode:?}");
-
-                Ok(Self::Image {
-                    image: Rc::new(image),
-                    mode,
-                })
-            }
-
-            (None, Some(path)) => {
-                println!("Loading video: {}", path.display(),);
-
-                println!("Video frame transfer: {transfer:?}");
-
-                let player = VideoPlayer::open(path, looping, hwdec, transfer)?;
-
-                println!("Scale mode: {mode:?}");
-
-                Ok(Self::Video {
-                    player: Rc::new(RefCell::new(player)),
-                    mode,
-                })
-            }
-
-            (None, None) => Ok(Self::Gradient),
-
-            (Some(_), Some(_)) => Err("Cannot load an image and a video simultaneously".into()),
-        }
+        Ok(Self::from_prepared(prepared))
     }
 
     pub(crate) fn create_renderer(&self) -> Box<dyn WallpaperRenderer> {
@@ -113,6 +89,27 @@ impl WallpaperSource {
             Self::Video { player, .. } => player.borrow().next_timeout(time),
 
             _ => None,
+        }
+    }
+
+    pub(crate) fn from_prepared(prepared: PreparedSource) -> Self {
+        match prepared {
+            PreparedSource::Gradient => Self::Gradient,
+
+            PreparedSource::Image { image, mode } => Self::Image {
+                image: Rc::new(image),
+                mode,
+            },
+
+            PreparedSource::Video { video, mode } => {
+                let player = VideoPlayer::from_prepared(video);
+
+                Self::Video {
+                    player: Rc::new(RefCell::new(player)),
+
+                    mode,
+                }
+            }
         }
     }
 }

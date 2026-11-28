@@ -50,6 +50,7 @@ pub(crate) struct WallpaperSurface {
     pub(crate) preferred_scale_120: Option<u32>,
     pub(crate) renderer: Box<dyn WallpaperRenderer>,
     pub(crate) dirty: bool,
+    pub(crate) renderer_generation: u64,
 }
 
 impl WallpaperSurface {
@@ -91,6 +92,7 @@ impl WallpaperSurface {
             preferred_scale_120: None,
             renderer,
             dirty: true,
+            renderer_generation: 0,
         }
     }
 
@@ -317,5 +319,15 @@ impl WallpaperSurface {
         };
 
         self.renderer.render(&mut frame, time);
+    }
+
+    pub(crate) fn replace_renderer(&mut self, renderer: Box<dyn WallpaperRenderer>) {
+        self.renderer = renderer;
+
+        self.renderer_generation = self.renderer_generation.wrapping_add(1);
+
+        self.dirty = true;
+
+        self.next_frame = None;
     }
 }

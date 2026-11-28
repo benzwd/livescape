@@ -110,8 +110,14 @@ struct GpuWindow {
 
 pub(crate) struct GpuEngine<'a> {
     egl: &'a EglContext,
+
     renderer: GpuRenderer<'a>,
+
     windows: Vec<GpuWindow>,
+
+    transfer: GpuTransfer,
+
+    cuda_driver: Option<&'a CudaDriver>,
 }
 
 impl<'a> GpuEngine<'a> {
@@ -125,8 +131,14 @@ impl<'a> GpuEngine<'a> {
 
         Ok(Self {
             egl,
+
             renderer,
+
             windows: Vec::new(),
+
+            transfer,
+
+            cuda_driver,
         })
     }
 
@@ -198,7 +210,7 @@ impl<'a> GpuEngine<'a> {
 
         let frame_interval = state.frame_interval();
 
-        let time = state.start_time.elapsed().as_secs_f32();
+        let time = state.source_elapsed() as f32;
 
         let animated = self.renderer.is_animated();
 
@@ -298,7 +310,7 @@ impl<'a> GpuEngine<'a> {
             })
             .min();
 
-        let time = state.start_time.elapsed().as_secs_f64();
+        let time = state.source_elapsed();
 
         let video_timeout = state.source.next_timeout(time);
 
@@ -345,6 +357,18 @@ impl<'a> GpuEngine<'a> {
         while let Some(entry) = self.windows.pop() {
             self.egl.destroy_window(entry.window)?;
         }
+
+        Ok(())
+    }
+
+    pub(crate) fn replace_source(&mut self, source: &WallpaperSource) -> AppResult<()> {
+        self.egl.make_pbuffer_current()?;
+
+        let mut renderer = GpuRenderer::new(self.egl, source, self.transfer, self.cuda_driver)?;
+        renderer.update()?;
+        self.renderer = renderer;
+
+        println!("GPU renderer replaced");
 
         Ok(())
     }

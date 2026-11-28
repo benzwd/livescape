@@ -15,6 +15,12 @@ const MAX_MESSAGES_PER_UPDATE: usize = 8;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 
+pub(crate) struct PreparedVideo {
+    worker: DecodeWorker,
+
+    first_frame: DecodedFrame,
+}
+
 pub(crate) struct VideoPlayer {
     worker: DecodeWorker,
 
@@ -28,42 +34,6 @@ pub(crate) struct VideoPlayer {
 }
 
 impl VideoPlayer {
-    pub(crate) fn open(
-        path: &Path,
-        looping: bool,
-        hwdec: HwDecode,
-        transfer: FrameTransfer,
-    ) -> AppResult<Self> {
-        let worker = DecodeWorker::spawn(path, looping, hwdec, transfer)?;
-
-        let first_frame = match worker.receiver().recv()? {
-            DecodeMessage::Frame(frame) => frame,
-
-            DecodeMessage::Finished => {
-                return Err("No video frame available".into());
-            }
-
-            DecodeMessage::Error(error) => {
-                return Err(error.into());
-            }
-        };
-
-        println!(
-            "Video player initial frame format: {:?}",
-            first_frame.image.format(),
-        );
-
-        let current_frame = Rc::new(first_frame.image);
-
-        Ok(Self {
-            worker,
-            current_frame,
-            next_frame: None,
-            generation: 0,
-            finished: false,
-        })
-    }
-
     pub(crate) fn update(&mut self, time: f64) -> AppResult<()> {
         if self.finished {
             return Ok(());
@@ -146,5 +116,57 @@ impl VideoPlayer {
 
     pub(crate) fn is_finished(&self) -> bool {
         self.finished
+    }
+
+    pub(crate) fn prepare(
+        path: &Path,
+        looping: bool,
+        hwdec: HwDecode,
+        transfer: FrameTransfer,
+    ) -> AppResult<PreparedVideo> {
+        let worker = DecodeWorker::spawn(path, looping, hwdec, transfer)?;
+
+        let first_frame = match worker.receiver().recv()? {
+            DecodeMessage::Frame(frame) => frame,
+
+            DecodeMessage::Finished => {
+                return Err("Video finished before decoding \
+                 its first frame"
+                    .into());
+            }
+
+            DecodeMessage::Error(message) => {
+                return Err(message.into());
+            }
+        };
+
+        println!(
+            "Prepared video initial frame: {:?}",
+            first_frame.image.format(),
+        );
+
+        Ok(PreparedVideo {
+            worker,
+            first_frame,
+        })
+    }
+
+    pub(crate) fn from_prepared(prepared: PreparedVideo) -> Self {
+        let PreparedVideo {
+            worker,
+            first_frame,
+        } = prepared;
+
+        Self {
+            worker,
+
+            current_frame: Rc::new(first_frame.image),
+
+            next_frame: None,
+
+            generation: 0,
+
+            finished: false,
+        }
     }
 }

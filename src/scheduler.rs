@@ -9,7 +9,7 @@ pub(crate) fn next_timeout(state: &AppState) -> Option<Duration> {
         .next_frame_deadline()
         .map(|deadline| deadline.saturating_duration_since(now));
 
-    let time = state.start_time.elapsed().as_secs_f64();
+    let time = state.source_elapsed();
 
     let video_timeout = state.source.next_timeout(time);
 
