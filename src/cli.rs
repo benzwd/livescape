@@ -51,29 +51,46 @@ pub(crate) enum DebugCommand {
     Shader,
 
     /// Test NV12 texture uploads
-    Nv12 { path: PathBuf },
+    Nv12 {
+        path: PathBuf,
+    },
 
     /// Decode and save the first video frame
-    DecodeVideo { path: PathBuf },
+    DecodeVideo {
+        path: PathBuf,
+    },
 
     /// Test CUDA Driver API initialization
     Cuda,
 
     /// Inspect a CUDA hardware video frame
-    CudaFrame { path: PathBuf },
+    CudaFrame {
+        path: PathBuf,
+    },
 
     /// Test CUDA/OpenGL interoperability
     CudaInterop,
 
     /// Test CUDA to OpenGL frame transfer
-    CudaTransfer { path: PathBuf },
+    CudaTransfer {
+        path: PathBuf,
+    },
 
     /// Test CUDA context lifetime management
-    CudaLifetime { path: PathBuf },
+    CudaLifetime {
+        path: PathBuf,
+    },
 
     /// Test persistent CUDA graphics resources
-    CudaPersistent { path: PathBuf },
+    CudaPersistent {
+        path: PathBuf,
+    },
 
     /// Test a sequence of CUDA frame transfers
-    CudaSequence { path: PathBuf },
+    CudaSequence {
+        path: PathBuf,
+    },
+
+    Framebuffer,
+    Crossfade,
 }

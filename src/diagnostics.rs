@@ -114,5 +114,8 @@ pub(crate) fn run(command: DebugCommand) -> AppResult<()> {
 
             sequence::test_cuda_sequence(&egl, &path)
         }
+
+        DebugCommand::Framebuffer => crate::gpu::framebuffer_test::test_framebuffer(),
+        DebugCommand::Crossfade => crate::gpu::crossfade_test::test_crossfade(),
     }
 }

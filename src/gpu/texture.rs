@@ -6,6 +6,7 @@ use crate::AppResult;
 pub(crate) enum TextureFormat {
     R8,
     Rg8,
+    Rgba8,
 }
 
 impl TextureFormat {
@@ -13,6 +14,7 @@ impl TextureFormat {
         match self {
             Self::R8 => glow::R8,
             Self::Rg8 => glow::RG8,
+            Self::Rgba8 => glow::RGBA8,
         }
     }
 
@@ -20,6 +22,7 @@ impl TextureFormat {
         match self {
             Self::R8 => glow::RED,
             Self::Rg8 => glow::RG,
+            Self::Rgba8 => glow::RGBA,
         }
     }
 
@@ -27,6 +30,7 @@ impl TextureFormat {
         match self {
             Self::R8 => 1,
             Self::Rg8 => 2,
+            Self::Rgba8 => 4,
         }
     }
 }
@@ -43,6 +47,10 @@ pub(crate) struct Texture2D<'a> {
 }
 
 impl<'a> Texture2D<'a> {
+    pub(crate) fn id(&self) -> glow::Texture {
+        self.texture
+    }
+
     pub(crate) fn new(
         gl: &'a glow::Context,
         width: u32,

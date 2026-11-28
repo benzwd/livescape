@@ -20,6 +20,7 @@ mod source_loader;
 mod source_switch;
 mod state;
 mod stats;
+mod transition;
 mod video;
 mod wallpaper;
 mod wallpaper_request;

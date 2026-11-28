@@ -21,7 +21,9 @@ pub(crate) fn apply_prepared(
         RenderBackend::Egl => {
             let gpu = gpu.ok_or("GPU engine is not initialized")?;
 
-            gpu.replace_source(&source)?;
+            let old_elapsed = state.source_elapsed();
+
+            gpu.replace_source(&source, &state.source, old_elapsed)?;
         }
     }
 

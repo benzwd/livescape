@@ -15,6 +15,7 @@ use crate::{
     },
 };
 
+#[derive(Clone)]
 pub(crate) enum WallpaperSource {
     Gradient,
 

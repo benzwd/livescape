@@ -6,6 +6,12 @@ use std::{
 
 use wayland_client::QueueHandle;
 
+use crate::gpu::{
+    crossfade::CrossfadeRenderer,
+    framebuffer::Framebuffer,
+    transition::{TransitionBuffers, TransitionPlayback},
+};
+use crate::transition::TransitionConfig;
 use crate::{
     AppResult, source::WallpaperSource, state::AppState, video::player::VideoPlayer,
     wallpaper::WallpaperId,
@@ -103,9 +109,16 @@ impl<'a> GpuRenderer<'a> {
     }
 }
 
-struct GpuWindow {
+struct GpuTransition<'a> {
+    old_renderer: GpuRenderer<'a>,
+
+    playback: TransitionPlayback,
+}
+
+struct GpuWindow<'a> {
     id: WallpaperId,
     window: EglWindow,
+    transition_buffers: Option<TransitionBuffers<'a>>,
 }
 
 pub(crate) struct GpuEngine<'a> {
@@ -113,11 +126,17 @@ pub(crate) struct GpuEngine<'a> {
 
     renderer: GpuRenderer<'a>,
 
-    windows: Vec<GpuWindow>,
+    windows: Vec<GpuWindow<'a>>,
 
     transfer: GpuTransfer,
 
     cuda_driver: Option<&'a CudaDriver>,
+
+    crossfade: CrossfadeRenderer<'a>,
+
+    transition: Option<GpuTransition<'a>>,
+
+    transition_config: TransitionConfig,
 }
 
 impl<'a> GpuEngine<'a> {
@@ -126,8 +145,17 @@ impl<'a> GpuEngine<'a> {
         source: &WallpaperSource,
         transfer: GpuTransfer,
         cuda_driver: Option<&'a CudaDriver>,
+        transition_config: TransitionConfig,
     ) -> AppResult<Self> {
+        let crossfade = CrossfadeRenderer::new(egl)?;
         let renderer = GpuRenderer::new(egl, source, transfer, cuda_driver)?;
+
+        println!(
+            "GPU transitions: enabled={}, duration={}ms, easing={:?}",
+            transition_config.is_enabled(),
+            transition_config.duration.as_millis(),
+            transition_config.easing,
+        );
 
         Ok(Self {
             egl,
@@ -139,13 +167,37 @@ impl<'a> GpuEngine<'a> {
             transfer,
 
             cuda_driver,
+
+            crossfade,
+
+            transition: None,
+
+            transition_config,
         })
     }
 
     pub(crate) fn update(&mut self) -> AppResult<bool> {
         self.egl.make_pbuffer_current()?;
 
-        self.renderer.update()
+        let now = Instant::now();
+
+        let mut changed = self.renderer.update()?;
+
+        if let Some(transition) = self.transition.as_mut() {
+            if transition.playback.is_finished(now) {
+                self.finish_transition();
+
+                changed = true;
+            } else {
+                transition.playback.update(now)?;
+
+                transition.old_renderer.update()?;
+
+                changed = true;
+            }
+        }
+
+        Ok(changed)
     }
 
     pub(crate) fn sync_windows(&mut self, state: &mut AppState) -> AppResult<()> {
@@ -188,6 +240,7 @@ impl<'a> GpuEngine<'a> {
             self.windows.push(GpuWindow {
                 id: wallpaper.id,
                 window,
+                transition_buffers: None,
             });
 
             wallpaper.frame_ready = true;
@@ -212,7 +265,9 @@ impl<'a> GpuEngine<'a> {
 
         let time = state.source_elapsed() as f32;
 
-        let animated = self.renderer.is_animated();
+        let animated = self.transition.is_some() || self.renderer.is_animated();
+
+        let transition_now = Instant::now();
 
         for entry in &mut self.windows {
             let Some(wallpaper) = state.wallpaper_mut(entry.id) else {
@@ -262,7 +317,55 @@ impl<'a> GpuEngine<'a> {
                 surface.set_buffer_scale(wallpaper.scale);
             }
 
-            self.renderer.render(width as i32, height as i32, time)?;
+            if let Some(transition) = self.transition.as_ref() {
+                let needs_buffers = entry
+                    .transition_buffers
+                    .as_ref()
+                    .is_none_or(|buffers| buffers.size() != (width, height));
+
+                if needs_buffers {
+                    entry.transition_buffers =
+                        Some(TransitionBuffers::new(&self.egl.gl, width, height)?);
+                }
+
+                let buffers = entry
+                    .transition_buffers
+                    .as_ref()
+                    .expect("Missing transition buffers");
+
+                let old_time = transition.playback.source_elapsed(transition_now) as f32;
+
+                buffers.old.bind();
+
+                let old_result =
+                    transition
+                        .old_renderer
+                        .render(width as i32, height as i32, old_time);
+
+                Framebuffer::bind_default(&self.egl.gl);
+
+                old_result?;
+                buffers.new.bind();
+
+                let new_result = self.renderer.render(width as i32, height as i32, time);
+
+                Framebuffer::bind_default(&self.egl.gl);
+
+                new_result?;
+                let progress = transition.playback.progress(transition_now);
+
+                self.crossfade.render(
+                    buffers.old.color(),
+                    buffers.new.color(),
+                    width as i32,
+                    height as i32,
+                    progress,
+                )?;
+            } else {
+                Framebuffer::bind_default(&self.egl.gl);
+
+                self.renderer.render(width as i32, height as i32, time)?;
+            }
 
             surface.frame(qhandle, wallpaper.id);
 
@@ -281,7 +384,7 @@ impl<'a> GpuEngine<'a> {
     pub(crate) fn next_timeout(&self, state: &AppState) -> Option<Duration> {
         let now = Instant::now();
 
-        let animated = self.renderer.is_animated();
+        let animated = self.transition.is_some() || self.renderer.is_animated();
 
         let render_timeout = self
             .windows
@@ -343,7 +446,9 @@ impl<'a> GpuEngine<'a> {
 
             self.egl.make_pbuffer_current()?;
 
-            let entry = self.windows.remove(index);
+            let mut entry = self.windows.remove(index);
+
+            entry.transition_buffers = None;
 
             self.egl.destroy_window(entry.window)?;
         }
@@ -353,6 +458,7 @@ impl<'a> GpuEngine<'a> {
 
     pub(crate) fn shutdown(&mut self) -> AppResult<()> {
         self.egl.make_pbuffer_current()?;
+        self.finish_transition();
 
         while let Some(entry) = self.windows.pop() {
             self.egl.destroy_window(entry.window)?;
@@ -361,14 +467,58 @@ impl<'a> GpuEngine<'a> {
         Ok(())
     }
 
-    pub(crate) fn replace_source(&mut self, source: &WallpaperSource) -> AppResult<()> {
+    fn finish_transition(&mut self) {
+        if self.transition.is_none() {
+            return;
+        }
+
+        Framebuffer::bind_default(&self.egl.gl);
+
+        for entry in &mut self.windows {
+            entry.transition_buffers = None;
+        }
+
+        self.transition = None;
+
+        println!("GPU crossfade transition resources released");
+    }
+
+    pub(crate) fn replace_source(
+        &mut self,
+        source: &WallpaperSource,
+        old_source: &WallpaperSource,
+        old_elapsed: f64,
+    ) -> AppResult<()> {
         self.egl.make_pbuffer_current()?;
-
         let mut renderer = GpuRenderer::new(self.egl, source, self.transfer, self.cuda_driver)?;
-        renderer.update()?;
-        self.renderer = renderer;
 
-        println!("GPU renderer replaced");
+        renderer.update()?;
+        self.finish_transition();
+        if !self.transition_config.is_enabled() {
+            self.renderer = renderer;
+
+            println!("GPU renderer replaced without transition");
+
+            return Ok(());
+        }
+
+        let old_renderer = std::mem::replace(&mut self.renderer, renderer);
+        let now = Instant::now();
+
+        let playback =
+            TransitionPlayback::new(old_source.clone(), old_elapsed, now, self.transition_config);
+
+        self.transition = Some(GpuTransition {
+            old_renderer,
+
+            playback,
+        });
+
+        println!(
+            "GPU crossfade transition started: {}ms, {:?}",
+            self.transition_config.duration.as_millis(),
+            self.transition_config.easing,
+        );
 
         Ok(())
     }

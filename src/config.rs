@@ -1,10 +1,12 @@
 use clap::Parser;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use crate::AppResult;
 use crate::backend::RenderBackend;
 use crate::gpu::transfer::GpuTransfer;
 use crate::renderers::scale::ScaleMode;
+use crate::transition::{Easing, TransitionConfig};
 use crate::video::hwaccel::HwDecode;
 
 #[derive(Parser, Debug)]
@@ -36,6 +38,12 @@ pub(crate) struct Config {
 
     #[arg(long, value_enum, default_value_t)]
     pub(crate) gpu_transfer: GpuTransfer,
+
+    #[arg(long, default_value_t = 800, value_parser = clap::value_parser!(u64).range(0..=10000))]
+    pub(crate) transition_duration: u64,
+
+    #[arg(long, value_enum, default_value = "smooth-step")]
+    pub(crate) transition_easing: Easing,
 }
 
 impl Config {
@@ -74,5 +82,13 @@ impl Config {
         }
 
         Ok(())
+    }
+
+    pub(crate) fn transition_config(&self) -> TransitionConfig {
+        TransitionConfig {
+            duration: Duration::from_millis(self.transition_duration),
+
+            easing: self.transition_easing,
+        }
     }
 }

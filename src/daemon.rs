@@ -72,6 +72,8 @@ pub(crate) fn run(config: Config) -> AppResult<()> {
 
     let gpu_transfer = config.gpu_transfer;
 
+    let transition_config = config.transition_config();
+
     let mut state = AppState::new(config, source);
 
     let mut event_queue = connection.new_event_queue();
@@ -138,6 +140,7 @@ pub(crate) fn run(config: Config) -> AppResult<()> {
             &state.source,
             gpu_transfer,
             cuda_driver.as_ref(),
+            transition_config,
         )?),
 
         None => None,

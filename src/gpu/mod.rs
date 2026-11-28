@@ -1,11 +1,16 @@
+pub(crate) mod crossfade;
+pub(crate) mod crossfade_test;
 pub(crate) mod cuda;
 pub(crate) mod egl;
 pub(crate) mod engine;
+pub(crate) mod framebuffer;
+pub(crate) mod framebuffer_test;
 pub(crate) mod gradient;
 pub(crate) mod nv12;
 pub(crate) mod readback;
 pub(crate) mod shader;
 pub(crate) mod texture;
 pub(crate) mod transfer;
+pub(crate) mod transition;
 pub(crate) mod video;
 pub(crate) mod window;

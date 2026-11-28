@@ -18,3 +18,17 @@
 - [ ] Handle stale Unix socket after abnormal termination
 - [ ] Add automated latest-request-wins regression tests
 - [ ] Support request completion notifications
+
+## Wallpaper transitions
+
+- [ ] Preserve the current composited frame when interrupting a transition.
+- [ ] Allocate transition framebuffers before activating a new transition.
+- [ ] Recover gracefully from GPU rendering errors during transitions.
+- [ ] Avoid blocking the event loop when destroying old video decoders.
+- [ ] Handle transition completion independently of Wayland frame callbacks.
+- [ ] Add linear-light color interpolation.
+- [ ] Expose transition progress through IPC.
+- [ ] Support runtime transition configuration.
+- [ ] Add transitions for the SHM backend.
+- [ ] Add automated GPU transition and resource lifecycle tests.
+- [ ] Benchmark GPU usage and memory consumption during transitions.
