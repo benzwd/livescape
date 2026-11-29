@@ -7,6 +7,7 @@ use crate::{
     media::MediaKind,
     prepared_source::PreparedSource,
     source::WallpaperSource,
+    source_manager::SourceId,
     source_target::SourceTarget,
     state::AppState,
     video::hwaccel::HwDecode,
@@ -70,6 +71,29 @@ pub(crate) fn apply_prepared_to(
         new_source_id,
         target,
     );
+
+    Ok(())
+}
+
+pub(crate) fn apply_existing_source(
+    state: &mut AppState,
+    gpu: Option<&mut GpuEngine<'_>>,
+    source_id: SourceId,
+    target: SourceTarget,
+) -> AppResult<()> {
+    if !state.sources.contains(source_id) {
+        return Err(format!("Source {:?} does not exist", source_id,).into());
+    }
+
+    let wallpaper_ids = state.wallpapers_for_target(&target)?;
+
+    if let Some(gpu) = gpu {
+        gpu.reuse_source(state, source_id, &wallpaper_ids)?;
+    }
+
+    state.assign_source(source_id, &target, &wallpaper_ids);
+
+    println!("Reusing source {:?}, target: {:?}", source_id, target,);
 
     Ok(())
 }

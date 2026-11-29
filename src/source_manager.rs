@@ -138,6 +138,14 @@ impl SourceManager {
     pub(crate) fn retain_sources(&mut self, retained: &HashSet<SourceId>) {
         self.sources.retain(|id, _| retained.contains(id));
     }
+
+    pub(crate) fn find_by_path(&self, path: &Path) -> Option<SourceId> {
+        self.sources
+            .iter()
+            .filter(|(_, source)| source.path() == Some(path) && source.source.is_reusable())
+            .map(|(&id, _)| id)
+            .min_by_key(|id| id.as_u64())
+    }
 }
 
 #[cfg(test)]
@@ -404,5 +412,98 @@ mod tests {
             manager.get(second).unwrap().path(),
             Some(Path::new("second.mp4")),
         );
+    }
+
+    #[test]
+    fn find_existing_source_by_path() {
+        let mut manager = SourceManager::new();
+
+        let path = PathBuf::from("/tmp/bg.mp4");
+
+        let id = manager.insert(
+            WallpaperSource::Gradient,
+            Some(path.clone()),
+            Instant::now(),
+        );
+
+        assert_eq!(manager.find_by_path(&path), Some(id),);
+    }
+
+    #[test]
+    fn find_unknown_path_returns_none() {
+        let manager = SourceManager::new();
+
+        assert_eq!(manager.find_by_path(Path::new("/tmp/unknown.mp4"),), None,);
+    }
+
+    #[test]
+    fn find_by_path_ignores_pathless_sources() {
+        let mut manager = SourceManager::new();
+
+        manager.insert(WallpaperSource::Gradient, None, Instant::now());
+
+        assert_eq!(manager.find_by_path(Path::new("/tmp/bg.mp4"),), None,);
+    }
+
+    #[test]
+    fn find_by_path_selects_oldest_source() {
+        let mut manager = SourceManager::new();
+
+        let path = PathBuf::from("/tmp/bg.mp4");
+
+        let first = manager.insert(
+            WallpaperSource::Gradient,
+            Some(path.clone()),
+            Instant::now(),
+        );
+
+        manager.insert(
+            WallpaperSource::Gradient,
+            Some(path.clone()),
+            Instant::now(),
+        );
+
+        assert_eq!(manager.find_by_path(&path), Some(first),);
+    }
+
+    #[test]
+    fn removed_source_is_not_reusable() {
+        let mut manager = SourceManager::new();
+
+        let path = PathBuf::from("/tmp/bg.mp4");
+
+        let id = manager.insert(
+            WallpaperSource::Gradient,
+            Some(path.clone()),
+            Instant::now(),
+        );
+
+        manager.remove(id);
+
+        assert_eq!(manager.find_by_path(&path), None,);
+    }
+
+    #[test]
+    fn find_by_path_distinguishes_sources() {
+        let mut manager = SourceManager::new();
+
+        let first_path = PathBuf::from("/tmp/bg.mp4");
+        let second_path = PathBuf::from("/tmp/test.mp4");
+
+        let first = manager.insert(
+            WallpaperSource::Gradient,
+            Some(first_path.clone()),
+            Instant::now(),
+        );
+
+        let second = manager.insert(
+            WallpaperSource::Gradient,
+            Some(second_path.clone()),
+            Instant::now(),
+        );
+
+        assert_eq!(manager.find_by_path(&first_path), Some(first),);
+
+        assert_eq!(manager.find_by_path(&second_path), Some(second),);
     }
 }

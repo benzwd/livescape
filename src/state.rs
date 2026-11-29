@@ -217,44 +217,9 @@ impl AppState {
         target: &SourceTarget,
         wallpaper_ids: &[WallpaperId],
     ) -> SourceId {
-        let now = Instant::now();
+        let new_source_id = self.sources.insert(source, path, Instant::now());
 
-        let new_source_id = self.sources.insert(source, path, now);
-
-        let managed_source = self
-            .sources
-            .get(new_source_id)
-            .expect("New source must exist");
-
-        for wallpaper in &mut self.wallpapers {
-            if !wallpaper.active || !wallpaper_ids.contains(&wallpaper.id) {
-                continue;
-            }
-
-            let old_source_id = wallpaper.source_id;
-
-            let renderer = managed_source.source.create_renderer();
-
-            wallpaper.replace_renderer(renderer);
-
-            wallpaper.source_id = new_source_id;
-
-            println!(
-                "Wallpaper {:?} source changed: {:?} -> {:?}",
-                wallpaper.id, old_source_id, new_source_id,
-            );
-        }
-
-        if matches!(target, SourceTarget::All) {
-            let old_source_id = self.default_source_id;
-
-            self.default_source_id = new_source_id;
-
-            println!(
-                "Default source changed: {:?} -> {:?}",
-                old_source_id, new_source_id,
-            );
-        }
+        self.assign_source(new_source_id, target, wallpaper_ids);
 
         new_source_id
     }
@@ -393,5 +358,68 @@ impl AppState {
         };
 
         Ok(wallpapers)
+    }
+
+    pub(crate) fn assign_source(
+        &mut self,
+        source_id: SourceId,
+        target: &SourceTarget,
+        wallpaper_ids: &[WallpaperId],
+    ) {
+        let managed_source = self
+            .sources
+            .get(source_id)
+            .expect("Assigned source must exist");
+
+        for wallpaper in &mut self.wallpapers {
+            if !wallpaper.active {
+                continue;
+            }
+
+            if !wallpaper_ids.contains(&wallpaper.id) {
+                continue;
+            }
+
+            if wallpaper.source_id == source_id {
+                continue;
+            }
+
+            let old_source_id = wallpaper.source_id;
+
+            let renderer = managed_source.source.create_renderer();
+
+            wallpaper.replace_renderer(renderer);
+
+            wallpaper.source_id = source_id;
+
+            println!(
+                "Wallpaper {:?}: {:?} -> {:?}",
+                wallpaper.id, old_source_id, source_id,
+            );
+        }
+
+        if matches!(target, SourceTarget::All) && self.default_source_id != source_id {
+            let old_source_id = self.default_source_id;
+
+            self.default_source_id = source_id;
+
+            println!("Default source: {:?} -> {:?}", old_source_id, source_id,);
+        }
+    }
+
+    pub(crate) fn wallpapers_needing_source(
+        &self,
+        wallpaper_ids: &[WallpaperId],
+        source_id: SourceId,
+    ) -> Vec<WallpaperId> {
+        self.wallpapers
+            .iter()
+            .filter(|wallpaper| {
+                wallpaper.active
+                    && wallpaper_ids.contains(&wallpaper.id)
+                    && wallpaper.source_id != source_id
+            })
+            .map(|wallpaper| wallpaper.id)
+            .collect()
     }
 }

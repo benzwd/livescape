@@ -112,4 +112,14 @@ impl WallpaperSource {
             }
         }
     }
+
+    pub(crate) fn is_reusable(&self) -> bool {
+        match self {
+            Self::Gradient => true,
+
+            Self::Image { .. } => true,
+
+            Self::Video { player, .. } => !player.borrow().is_finished(),
+        }
+    }
 }

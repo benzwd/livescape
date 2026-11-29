@@ -563,60 +563,16 @@ impl<'a> GpuEngine<'a> {
     ) -> AppResult<()> {
         self.egl.make_pbuffer_current()?;
 
-        // Prepare the candidate renderer.
-
         let mut renderer = GpuRenderer::new(self.egl, source, self.transfer, self.cuda_driver)?;
 
         renderer.update()?;
 
-        // Validate all existing transition sources
-        // before modifying the engine.
-
-        for wallpaper in &state.wallpapers {
-            if !wallpaper.active || !wallpaper_ids.contains(&wallpaper.id) {
-                continue;
-            }
-
-            if !self.renderers.contains_key(&wallpaper.source_id) {
-                return Err(format!("Missing GPU renderer for {:?}", wallpaper.source_id,).into());
-            }
-        }
-
-        // Register the new renderer only once.
-
         self.renderers.insert(new_source_id, renderer);
 
-        Framebuffer::bind_default(&self.egl.gl);
+        if let Err(error) = self.begin_transitions(state, new_source_id, wallpaper_ids) {
+            self.renderers.remove(&new_source_id);
 
-        let now = Instant::now();
-
-        let config = self.transition_config;
-
-        for entry in &mut self.windows {
-            if !wallpaper_ids.contains(&entry.id) {
-                continue;
-            }
-
-            let Some(wallpaper) = state
-                .wallpapers
-                .iter()
-                .find(|wallpaper| wallpaper.id == entry.id && wallpaper.active)
-            else {
-                continue;
-            };
-
-            let old_source_id = wallpaper.source_id;
-
-            Self::finish_window_transition(entry);
-
-            if config.is_enabled() {
-                entry.transition = Some(WindowTransition::new(old_source_id, now, config));
-
-                println!(
-                    "GPU transition started for {:?}: {:?} -> {:?}",
-                    entry.id, old_source_id, new_source_id,
-                );
-            }
+            return Err(error);
         }
 
         Ok(())
@@ -655,6 +611,77 @@ impl<'a> GpuEngine<'a> {
                     .map(|transition| transition.old_source_id)
             })
             .collect()
+    }
+
+    fn begin_transitions(
+        &mut self,
+        state: &AppState,
+        new_source_id: SourceId,
+        wallpaper_ids: &[WallpaperId],
+    ) -> AppResult<()> {
+        let wallpaper_ids = state.wallpapers_needing_source(wallpaper_ids, new_source_id);
+
+        if wallpaper_ids.is_empty() {
+            return Ok(());
+        }
+
+        if !self.renderers.contains_key(&new_source_id) {
+            return Err(format!("Missing GPU renderer for {:?}", new_source_id,).into());
+        }
+
+        for wallpaper in &state.wallpapers {
+            if !wallpaper_ids.contains(&wallpaper.id) {
+                continue;
+            }
+
+            if !self.renderers.contains_key(&wallpaper.source_id) {
+                return Err(format!("Missing GPU renderer for {:?}", wallpaper.source_id,).into());
+            }
+        }
+
+        self.egl.make_pbuffer_current()?;
+
+        let now = Instant::now();
+
+        let config = self.transition_config;
+
+        for entry in &mut self.windows {
+            if !wallpaper_ids.contains(&entry.id) {
+                continue;
+            }
+
+            let Some(wallpaper) = state
+                .wallpapers
+                .iter()
+                .find(|wallpaper| wallpaper.active && wallpaper.id == entry.id)
+            else {
+                continue;
+            };
+
+            let old_source_id = wallpaper.source_id;
+
+            Self::finish_window_transition(entry);
+
+            if config.is_enabled() {
+                entry.transition = Some(WindowTransition::new(old_source_id, now, config));
+
+                println!(
+                    "GPU transition started for {:?}: {:?} -> {:?}",
+                    entry.id, old_source_id, new_source_id,
+                );
+            }
+        }
+
+        Ok(())
+    }
+
+    pub(crate) fn reuse_source(
+        &mut self,
+        state: &AppState,
+        source_id: SourceId,
+        wallpaper_ids: &[WallpaperId],
+    ) -> AppResult<()> {
+        self.begin_transitions(state, source_id, wallpaper_ids)
     }
 }
 

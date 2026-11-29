@@ -21,7 +21,7 @@ use crate::{
     wayland::sync_surfaces,
 };
 
-pub(crate) fn run(config: Config) -> AppResult<()> {
+pub(crate) fn run(mut config: Config) -> AppResult<()> {
     config.validate()?;
 
     println!("Starting Rustwall daemon");
@@ -30,6 +30,13 @@ pub(crate) fn run(config: Config) -> AppResult<()> {
 
     println!("GPU transfer strategy: {:?}", config.gpu_transfer,);
 
+    if let Some(path) = config.image.as_mut() {
+        *path = path.canonicalize()?;
+    }
+
+    if let Some(path) = config.video.as_mut() {
+        *path = path.canonicalize()?;
+    }
     // -------------------------------------------------
     // Event loop
     // -------------------------------------------------
@@ -230,22 +237,52 @@ pub(crate) fn run(config: Config) -> AppResult<()> {
         // Submit pending wallpaper request
         // -------------------------------------------------
 
-        if !loading && let Some(request) = state.take_wallpaper_request() {
+        while !loading {
+            let Some(request) = state.take_wallpaper_request() else {
+                break;
+            };
+
             let id = request.id;
 
             let path = request.path;
 
             let target = request.target;
 
+            if let Some(source_id) = state.sources.find_by_path(&path) {
+                println!(
+                    "Request #{id}: reusing {:?} for {}",
+                    source_id,
+                    path.display(),
+                );
+
+                let result = source_switch::apply_existing_source(
+                    &mut state,
+                    gpu.as_mut(),
+                    source_id,
+                    target.clone(),
+                );
+
+                match result {
+                    Ok(()) => {
+                        state.mark_completed(id, path, &target);
+                    }
+
+                    Err(error) => {
+                        eprintln!("Source reuse failed: {error}");
+
+                        state.mark_failed(id, path, &target, error.to_string());
+                    }
+                }
+
+                continue;
+            }
+
             println!("Submitting wallpaper request #{id}: {}", path.display(),);
 
             let request = LoadRequest {
                 id,
-
                 path: path.clone(),
-
                 target: target.clone(),
-
                 config: state.source_config,
             };
 
