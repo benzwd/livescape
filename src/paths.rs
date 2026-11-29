@@ -93,6 +93,10 @@ impl AppPaths {
         fs::create_dir_all(self.wallpapers_dir())?;
         Ok(())
     }
+
+    pub(crate) fn library_file(&self) -> PathBuf {
+        self.data_dir.join("library.toml")
+    }
 }
 
 #[cfg(test)]

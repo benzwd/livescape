@@ -8,6 +8,7 @@ mod diagnostics;
 mod gpu;
 mod hotplug;
 mod ipc;
+mod library;
 mod loading;
 mod loading_tracker;
 mod media;

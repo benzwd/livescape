@@ -6,6 +6,7 @@ pub(crate) mod engine;
 pub(crate) mod framebuffer;
 pub(crate) mod framebuffer_test;
 pub(crate) mod gradient;
+pub(crate) mod image;
 pub(crate) mod nv12;
 pub(crate) mod readback;
 pub(crate) mod shader;

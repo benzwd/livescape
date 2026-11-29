@@ -45,14 +45,11 @@ fn restore_global_path(config: &mut Config, persistent: &PersistentState) -> App
 fn validate_startup_media(config: &Config) -> AppResult<()> {
     config.validate()?;
 
-    if matches!(config.backend, RenderBackend::Egl) {
-        if config.image.is_some() {
-            return Err("Static images are not supported by the EGL backend yet".into());
-        }
-
-        if config.video.is_some() && matches!(config.hwdec, HwDecode::None) {
-            return Err("EGL video rendering requires hardware decoding".into());
-        }
+    if matches!(config.backend, RenderBackend::Egl)
+        && config.video.is_some()
+        && matches!(config.hwdec, HwDecode::None)
+    {
+        return Err("EGL video rendering requires hardware decoding".into());
     }
 
     Ok(())
@@ -361,24 +358,26 @@ mod tests {
     }
 
     #[test]
-    fn incompatible_persistent_image_falls_back() {
+    fn persistent_image_is_supported_with_egl() {
         let directory = tempfile::tempdir().unwrap();
 
         let path = directory.path().join("bg.png");
 
-        fs::write(&path, []).unwrap();
+        image::RgbImage::new(2, 2).save(&path).unwrap();
 
         let mut persistent = PersistentState::default();
 
-        persistent.set_global(Some(path));
+        persistent.set_global(Some(path.clone()));
 
         let mut config = config(&["--backend", "egl"]);
 
         let source = load_initial_source(&mut config, &persistent).unwrap();
 
-        assert!(matches!(source, WallpaperSource::Gradient));
+        assert!(matches!(source, WallpaperSource::Image { .. }));
 
-        assert!(config.image.is_none());
+        assert_eq!(config.image, Some(path.canonicalize().unwrap()),);
+
+        assert!(config.video.is_none());
     }
 
     #[test]

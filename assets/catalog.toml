@@ -1,0 +1,9 @@
+version = 1
+
+[[wallpapers]]
+name = "Skull"
+file = "wallpapers/bg.mp4"
+
+[[wallpapers]]
+name = "Wallpaper 2"
+file = "wallpapers/bg-2.mp4"

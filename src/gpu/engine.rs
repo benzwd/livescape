@@ -25,7 +25,8 @@ use super::{
 use crate::source_manager::SourceId;
 
 use super::{
-    egl::EglContext, gradient::GpuGradientRenderer, video::GpuVideoRenderer, window::EglWindow,
+    egl::EglContext, gradient::GpuGradientRenderer, image::GpuImageRenderer,
+    video::GpuVideoRenderer, window::EglWindow,
 };
 
 enum GpuRenderer<'a> {
@@ -40,6 +41,8 @@ enum GpuRenderer<'a> {
         renderer: CudaVideoRenderer<'a>,
         player: Rc<RefCell<VideoPlayer>>,
     },
+
+    Image(GpuImageRenderer<'a>),
 }
 
 impl<'a> GpuRenderer<'a> {
@@ -72,7 +75,11 @@ impl<'a> GpuRenderer<'a> {
                 }
             }
 
-            WallpaperSource::Image { .. } => Err("GPU image rendering is not supported yet".into()),
+            WallpaperSource::Image { image, mode } => Ok(Self::Image(GpuImageRenderer::new(
+                egl,
+                image.as_ref(),
+                *mode,
+            )?)),
         }
     }
 
@@ -83,6 +90,8 @@ impl<'a> GpuRenderer<'a> {
             Self::Video { renderer, player } => renderer.update(&player.borrow()),
 
             Self::CudaVideo { renderer, player } => renderer.update(&player.borrow()),
+
+            Self::Image(_) => Ok(false),
         }
     }
 
@@ -97,6 +106,8 @@ impl<'a> GpuRenderer<'a> {
             Self::Video { renderer, .. } => renderer.render(width, height),
 
             Self::CudaVideo { renderer, .. } => renderer.render(width, height),
+
+            Self::Image(renderer) => renderer.render(width, height),
         }
     }
 
@@ -107,6 +118,8 @@ impl<'a> GpuRenderer<'a> {
             Self::Video { player, .. } | Self::CudaVideo { player, .. } => {
                 !player.borrow().is_finished()
             }
+
+            Self::Image(_) => false,
         }
     }
 }

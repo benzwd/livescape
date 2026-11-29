@@ -15,13 +15,7 @@ use crate::{
 
 pub(crate) fn validate_source(state: &AppState, kind: MediaKind) -> AppResult<()> {
     match kind {
-        MediaKind::Image => {
-            if state.backend == RenderBackend::Egl {
-                return Err("Image wallpapers are not supported \
-                     by the EGL backend yet"
-                    .into());
-            }
-        }
+        MediaKind::Image => {}
 
         MediaKind::Video => {
             if state.backend == RenderBackend::Egl && state.source_config.hwdec == HwDecode::None {
