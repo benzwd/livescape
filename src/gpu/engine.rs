@@ -9,18 +9,20 @@ use wayland_client::QueueHandle;
 use crate::gpu::{
     crossfade::CrossfadeRenderer,
     framebuffer::Framebuffer,
-    transition::{TransitionBuffers, TransitionPlayback},
+    transition::{TransitionBuffers, WindowTransition},
 };
 use crate::transition::TransitionConfig;
 use crate::{
     AppResult, source::WallpaperSource, state::AppState, video::player::VideoPlayer,
     wallpaper::WallpaperId,
 };
+use std::collections::{HashMap, HashSet};
 
 use super::{
     cuda::{driver::CudaDriver, renderer::CudaVideoRenderer},
     transfer::GpuTransfer,
 };
+use crate::source_manager::SourceId;
 
 use super::{
     egl::EglContext, gradient::GpuGradientRenderer, video::GpuVideoRenderer, window::EglWindow,
@@ -109,22 +111,20 @@ impl<'a> GpuRenderer<'a> {
     }
 }
 
-struct GpuTransition<'a> {
-    old_renderer: GpuRenderer<'a>,
-
-    playback: TransitionPlayback,
-}
-
 struct GpuWindow<'a> {
     id: WallpaperId,
+
     window: EglWindow,
+
+    transition: Option<WindowTransition>,
+
     transition_buffers: Option<TransitionBuffers<'a>>,
 }
 
 pub(crate) struct GpuEngine<'a> {
     egl: &'a EglContext,
 
-    renderer: GpuRenderer<'a>,
+    renderers: HashMap<SourceId, GpuRenderer<'a>>,
 
     windows: Vec<GpuWindow<'a>>,
 
@@ -134,33 +134,34 @@ pub(crate) struct GpuEngine<'a> {
 
     crossfade: CrossfadeRenderer<'a>,
 
-    transition: Option<GpuTransition<'a>>,
-
     transition_config: TransitionConfig,
 }
 
 impl<'a> GpuEngine<'a> {
     pub(crate) fn new(
         egl: &'a EglContext,
+        source_id: SourceId,
         source: &WallpaperSource,
         transfer: GpuTransfer,
         cuda_driver: Option<&'a CudaDriver>,
         transition_config: TransitionConfig,
     ) -> AppResult<Self> {
-        let crossfade = CrossfadeRenderer::new(egl)?;
+        egl.make_pbuffer_current()?;
+
         let renderer = GpuRenderer::new(egl, source, transfer, cuda_driver)?;
 
-        println!(
-            "GPU transitions: enabled={}, duration={}ms, easing={:?}",
-            transition_config.is_enabled(),
-            transition_config.duration.as_millis(),
-            transition_config.easing,
-        );
+        let mut renderers = HashMap::new();
+
+        renderers.insert(source_id, renderer);
+
+        let crossfade = CrossfadeRenderer::new(egl)?;
+
+        println!("GPU renderer registered for {:?}", source_id,);
 
         Ok(Self {
             egl,
 
-            renderer,
+            renderers,
 
             windows: Vec::new(),
 
@@ -169,8 +170,6 @@ impl<'a> GpuEngine<'a> {
             cuda_driver,
 
             crossfade,
-
-            transition: None,
 
             transition_config,
         })
@@ -181,20 +180,26 @@ impl<'a> GpuEngine<'a> {
 
         let now = Instant::now();
 
-        let mut changed = self.renderer.update()?;
+        let mut changed = false;
 
-        if let Some(transition) = self.transition.as_mut() {
-            if transition.playback.is_finished(now) {
-                self.finish_transition();
-
-                changed = true;
-            } else {
-                transition.playback.update(now)?;
-
-                transition.old_renderer.update()?;
-
+        for renderer in self.renderers.values_mut() {
+            if renderer.update()? {
                 changed = true;
             }
+        }
+
+        Framebuffer::bind_default(&self.egl.gl);
+
+        for entry in &mut self.windows {
+            let Some(transition) = entry.transition.as_ref() else {
+                continue;
+            };
+
+            if transition.is_finished(now) {
+                Self::finish_window_transition(entry);
+            }
+
+            changed = true;
         }
 
         Ok(changed)
@@ -240,6 +245,7 @@ impl<'a> GpuEngine<'a> {
             self.windows.push(GpuWindow {
                 id: wallpaper.id,
                 window,
+                transition: None,
                 transition_buffers: None,
             });
 
@@ -263,13 +269,54 @@ impl<'a> GpuEngine<'a> {
 
         let frame_interval = state.frame_interval();
 
-        let time = state.source_elapsed() as f32;
-
-        let animated = self.transition.is_some() || self.renderer.is_animated();
-
         let transition_now = Instant::now();
 
         for entry in &mut self.windows {
+            let Some(wallpaper) = state
+                .wallpapers
+                .iter()
+                .find(|wallpaper| wallpaper.id == entry.id)
+            else {
+                continue;
+            };
+
+            let source_id = wallpaper.source_id;
+
+            let Some(source) = state.sources.get(source_id) else {
+                continue;
+            };
+
+            let time = source.elapsed(transition_now) as f32;
+
+            let Some(renderer) = self.renderers.get(&source_id) else {
+                continue;
+            };
+
+            let animated = entry.transition.is_some() || renderer.is_animated();
+
+            // Resolve the old source before borrowing
+            // the wallpaper mutably.
+
+            let old_render = if let Some(transition) = entry.transition.as_ref() {
+                let old_source = state
+                    .sources
+                    .get(transition.old_source_id)
+                    .ok_or("Missing transition source")?;
+
+                let old_renderer = self
+                    .renderers
+                    .get(&transition.old_source_id)
+                    .ok_or("Missing transition renderer")?;
+
+                let old_time = old_source.elapsed(transition_now) as f32;
+
+                let progress = transition.progress(transition_now);
+
+                Some((old_renderer, old_time, progress))
+            } else {
+                None
+            };
+
             let Some(wallpaper) = state.wallpaper_mut(entry.id) else {
                 continue;
             };
@@ -287,27 +334,29 @@ impl<'a> GpuEngine<'a> {
                 continue;
             }
 
+            // Respect the target frame rate.
+
             let now = Instant::now();
 
-            if let Some(deadline) = wallpaper.next_frame
-                && now < deadline
-            {
+            if wallpaper.next_frame.is_some_and(|deadline| now < deadline) {
                 continue;
             }
 
-            let (width, height) = entry.window.size();
+            let (width, height) = wallpaper.physical_size();
 
             if width == 0 || height == 0 {
                 continue;
             }
 
             self.egl.make_window_current(&entry.window)?;
+
             self.egl.set_swap_interval(0)?;
 
-            let surface = wallpaper
-                .surface
-                .as_ref()
-                .ok_or("Wayland surface unavailable")?;
+            let Some(surface) = wallpaper.surface.as_ref() else {
+                continue;
+            };
+
+            // Configure Wayland scaling.
 
             if let Some(viewport) = wallpaper.viewport.as_ref() {
                 surface.set_buffer_scale(1);
@@ -317,7 +366,7 @@ impl<'a> GpuEngine<'a> {
                 surface.set_buffer_scale(wallpaper.scale);
             }
 
-            if let Some(transition) = self.transition.as_ref() {
+            if let Some((old_renderer, old_time, progress)) = old_render {
                 let needs_buffers = entry
                     .transition_buffers
                     .as_ref()
@@ -331,28 +380,29 @@ impl<'a> GpuEngine<'a> {
                 let buffers = entry
                     .transition_buffers
                     .as_ref()
-                    .expect("Missing transition buffers");
+                    .expect("Transition buffers must exist");
 
-                let old_time = transition.playback.source_elapsed(transition_now) as f32;
+                // Pass 1: old source.
 
                 buffers.old.bind();
 
-                let old_result =
-                    transition
-                        .old_renderer
-                        .render(width as i32, height as i32, old_time);
+                let old_result = old_renderer.render(width as i32, height as i32, old_time);
 
                 Framebuffer::bind_default(&self.egl.gl);
 
                 old_result?;
+
+                // Pass 2: new source.
+
                 buffers.new.bind();
 
-                let new_result = self.renderer.render(width as i32, height as i32, time);
+                let new_result = renderer.render(width as i32, height as i32, time);
 
                 Framebuffer::bind_default(&self.egl.gl);
 
                 new_result?;
-                let progress = transition.playback.progress(transition_now);
+
+                // Pass 3: crossfade.
 
                 self.crossfade.render(
                     buffers.old.color(),
@@ -362,19 +412,25 @@ impl<'a> GpuEngine<'a> {
                     progress,
                 )?;
             } else {
+                // Normal rendering.
+
                 Framebuffer::bind_default(&self.egl.gl);
 
-                self.renderer.render(width as i32, height as i32, time)?;
+                renderer.render(width as i32, height as i32, time)?;
             }
+
+            // Request the next Wayland frame callback.
 
             surface.frame(qhandle, wallpaper.id);
 
-            // eglSwapBuffers effectue le commit Wayland.
+            // Present the rendered frame.
+
             self.egl.swap_buffers(&entry.window)?;
 
             wallpaper.advance_frame(now, frame_interval);
 
             wallpaper.frame_ready = false;
+
             wallpaper.dirty = false;
         }
 
@@ -384,48 +440,54 @@ impl<'a> GpuEngine<'a> {
     pub(crate) fn next_timeout(&self, state: &AppState) -> Option<Duration> {
         let now = Instant::now();
 
-        let animated = self.transition.is_some() || self.renderer.is_animated();
-
-        let render_timeout = self
-            .windows
+        let frame_timeout = state
+            .wallpapers
             .iter()
-            .filter_map(|entry| {
-                let wallpaper = state
-                    .wallpapers
-                    .iter()
-                    .find(|wallpaper| wallpaper.id == entry.id)?;
-
+            .filter(|wallpaper| {
                 if !wallpaper.active
                     || !wallpaper.frame_ready
                     || !wallpaper.scaling_ready()
                     || wallpaper.width == 0
                     || wallpaper.height == 0
-                    || (!animated && !wallpaper.dirty)
                 {
-                    return None;
+                    return false;
                 }
 
-                Some(
-                    wallpaper
-                        .next_frame_deadline()
-                        .saturating_duration_since(now),
-                )
+                let Some(renderer) = self.renderers.get(&wallpaper.source_id) else {
+                    return false;
+                };
+
+                let transitioning = self
+                    .windows
+                    .iter()
+                    .any(|entry| entry.id == wallpaper.id && entry.transition.is_some());
+
+                transitioning || renderer.is_animated() || wallpaper.dirty
+            })
+            .map(|wallpaper| {
+                wallpaper.next_frame.map_or(Duration::ZERO, |deadline| {
+                    deadline.saturating_duration_since(now)
+                })
             })
             .min();
 
-        let time = state.source_elapsed();
+        let source_timeout = state.sources.next_timeout(now);
 
-        let video_timeout = state.source.next_timeout(time);
+        let transition_timeout = self
+            .windows
+            .iter()
+            .filter_map(|entry| {
+                entry
+                    .transition
+                    .as_ref()
+                    .map(|transition| transition.remaining(now))
+            })
+            .min();
 
-        match (render_timeout, video_timeout) {
-            (Some(render), Some(video)) => Some(render.min(video)),
-
-            (Some(render), None) => Some(render),
-
-            (None, Some(video)) => Some(video),
-
-            (None, None) => None,
-        }
+        [frame_timeout, source_timeout, transition_timeout]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     pub(crate) fn cleanup_inactive(&mut self, state: &AppState) -> AppResult<()> {
@@ -448,6 +510,10 @@ impl<'a> GpuEngine<'a> {
 
             let mut entry = self.windows.remove(index);
 
+            Framebuffer::bind_default(&self.egl.gl);
+
+            Self::finish_window_transition(&mut entry);
+
             entry.transition_buffers = None;
 
             self.egl.destroy_window(entry.window)?;
@@ -458,69 +524,137 @@ impl<'a> GpuEngine<'a> {
 
     pub(crate) fn shutdown(&mut self) -> AppResult<()> {
         self.egl.make_pbuffer_current()?;
-        self.finish_transition();
 
-        while let Some(entry) = self.windows.pop() {
+        Framebuffer::bind_default(&self.egl.gl);
+
+        while let Some(mut entry) = self.windows.pop() {
+            Self::finish_window_transition(&mut entry);
+
+            entry.transition_buffers = None;
+
             self.egl.destroy_window(entry.window)?;
+        }
+
+        if !self.renderers.is_empty() {
+            self.renderers.clear();
+
+            println!("All GPU renderers destroyed");
         }
 
         Ok(())
     }
 
-    fn finish_transition(&mut self) {
-        if self.transition.is_none() {
+    fn finish_window_transition(entry: &mut GpuWindow<'_>) {
+        if entry.transition.take().is_none() {
             return;
         }
 
-        Framebuffer::bind_default(&self.egl.gl);
+        entry.transition_buffers = None;
 
-        for entry in &mut self.windows {
-            entry.transition_buffers = None;
-        }
-
-        self.transition = None;
-
-        println!("GPU crossfade transition resources released");
+        println!("GPU transition finished for {:?}", entry.id,);
     }
 
     pub(crate) fn replace_source(
         &mut self,
+        state: &AppState,
+        new_source_id: SourceId,
         source: &WallpaperSource,
-        old_source: &WallpaperSource,
-        old_elapsed: f64,
+        wallpaper_ids: &[WallpaperId],
     ) -> AppResult<()> {
         self.egl.make_pbuffer_current()?;
+
+        // Prepare the candidate renderer.
+
         let mut renderer = GpuRenderer::new(self.egl, source, self.transfer, self.cuda_driver)?;
 
         renderer.update()?;
-        self.finish_transition();
-        if !self.transition_config.is_enabled() {
-            self.renderer = renderer;
 
-            println!("GPU renderer replaced without transition");
+        // Validate all existing transition sources
+        // before modifying the engine.
 
-            return Ok(());
+        for wallpaper in &state.wallpapers {
+            if !wallpaper.active || !wallpaper_ids.contains(&wallpaper.id) {
+                continue;
+            }
+
+            if !self.renderers.contains_key(&wallpaper.source_id) {
+                return Err(format!("Missing GPU renderer for {:?}", wallpaper.source_id,).into());
+            }
         }
 
-        let old_renderer = std::mem::replace(&mut self.renderer, renderer);
+        // Register the new renderer only once.
+
+        self.renderers.insert(new_source_id, renderer);
+
+        Framebuffer::bind_default(&self.egl.gl);
+
         let now = Instant::now();
 
-        let playback =
-            TransitionPlayback::new(old_source.clone(), old_elapsed, now, self.transition_config);
+        let config = self.transition_config;
 
-        self.transition = Some(GpuTransition {
-            old_renderer,
+        for entry in &mut self.windows {
+            if !wallpaper_ids.contains(&entry.id) {
+                continue;
+            }
 
-            playback,
-        });
+            let Some(wallpaper) = state
+                .wallpapers
+                .iter()
+                .find(|wallpaper| wallpaper.id == entry.id && wallpaper.active)
+            else {
+                continue;
+            };
 
-        println!(
-            "GPU crossfade transition started: {}ms, {:?}",
-            self.transition_config.duration.as_millis(),
-            self.transition_config.easing,
-        );
+            let old_source_id = wallpaper.source_id;
+
+            Self::finish_window_transition(entry);
+
+            if config.is_enabled() {
+                entry.transition = Some(WindowTransition::new(old_source_id, now, config));
+
+                println!(
+                    "GPU transition started for {:?}: {:?} -> {:?}",
+                    entry.id, old_source_id, new_source_id,
+                );
+            }
+        }
 
         Ok(())
+    }
+
+    pub(crate) fn sync_renderers(&mut self, state: &AppState) -> AppResult<()> {
+        self.egl.make_pbuffer_current()?;
+
+        for (id, source) in state.sources.iter() {
+            if self.renderers.contains_key(&id) {
+                continue;
+            }
+
+            let mut renderer =
+                GpuRenderer::new(self.egl, &source.source, self.transfer, self.cuda_driver)?;
+
+            renderer.update()?;
+
+            self.renderers.insert(id, renderer);
+
+            println!("GPU renderer registered for {:?}", id,);
+        }
+
+        self.renderers.retain(|id, _| state.sources.contains(*id));
+
+        Ok(())
+    }
+
+    pub(crate) fn transition_source_ids(&self) -> HashSet<SourceId> {
+        self.windows
+            .iter()
+            .filter_map(|entry| {
+                entry
+                    .transition
+                    .as_ref()
+                    .map(|transition| transition.old_source_id)
+            })
+            .collect()
     }
 }
 

@@ -5,6 +5,7 @@ use memmap2::MmapMut;
 use crate::buffer::{RenderBuffer, RetiredBuffers};
 use crate::output::OutputId;
 use crate::renderers::{Frame, WallpaperRenderer};
+use crate::source_manager::SourceId;
 use crate::stats::RenderStats;
 use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_surface::WlSurface;
@@ -20,6 +21,7 @@ pub(crate) struct WallpaperId(pub(crate) u64);
 pub(crate) struct WallpaperSurface {
     pub(crate) id: WallpaperId,
     pub(crate) output_id: OutputId,
+    pub(crate) source_id: SourceId,
 
     pub(crate) surface: Option<WlSurface>,
     pub(crate) layer_surface: Option<ZwlrLayerSurfaceV1>,
@@ -57,11 +59,13 @@ impl WallpaperSurface {
     pub(crate) fn new(
         id: WallpaperId,
         output_id: OutputId,
+        source_id: SourceId,
         renderer: Box<dyn WallpaperRenderer>,
     ) -> Self {
         Self {
             id,
             output_id,
+            source_id,
 
             surface: None,
             layer_surface: None,

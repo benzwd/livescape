@@ -7,17 +7,21 @@ mod diagnostics;
 mod gpu;
 mod ipc;
 mod loading;
+mod loading_tracker;
 mod media;
 mod output;
 mod prepared_source;
 mod renderer;
 mod renderers;
+mod request_queue;
 mod scheduler;
 mod signals;
 mod source;
 mod source_config;
 mod source_loader;
+mod source_manager;
 mod source_switch;
+mod source_target;
 mod state;
 mod stats;
 mod transition;
@@ -42,7 +46,7 @@ fn main() -> AppResult<()> {
 
         Command::Status => ipc::client::status(),
 
-        Command::Set { path } => ipc::client::set_wallpaper(&path),
+        Command::Set { path, output } => ipc::client::set_wallpaper(&path, output.as_deref()),
 
         Command::Stop => ipc::client::stop(),
 

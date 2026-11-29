@@ -140,7 +140,10 @@ mod tests {
 
         let path = PathBuf::from("/home/user/Pictures/bg.mp4");
 
-        let request = Request::SetWallpaper { path: path.clone() };
+        let request = Request::SetWallpaper {
+            path: path.clone(),
+            output: Some("HDMI-A-1".into()),
+        };
 
         let mut buffer = Vec::new();
 
@@ -149,10 +152,13 @@ mod tests {
         let decoded: Request = read_message(&mut buffer.as_slice()).unwrap();
 
         match decoded {
-            Request::SetWallpaper { path: decoded_path } => {
+            Request::SetWallpaper {
+                path: decoded_path,
+                output,
+            } => {
                 assert_eq!(decoded_path, path);
+                assert_eq!(output.as_deref(), Some("HDMI-A-1"));
             }
-
             _ => panic!("Unexpected request"),
         }
     }

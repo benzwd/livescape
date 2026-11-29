@@ -68,14 +68,17 @@ pub(crate) fn stop() -> AppResult<()> {
     }
 }
 
-pub(crate) fn set_wallpaper(path: &Path) -> AppResult<()> {
+pub(crate) fn set_wallpaper(path: &Path, output: Option<&str>) -> AppResult<()> {
     let path = fs::canonicalize(path)?;
 
     if !path.is_file() {
         return Err("Wallpaper path is not a regular file".into());
     }
 
-    let request = Request::SetWallpaper { path };
+    let request = Request::SetWallpaper {
+        path,
+        output: output.map(str::to_owned),
+    };
 
     match send_request(&request)? {
         Response::Accepted { request_id } => {

@@ -12,7 +12,10 @@ use calloop::ping::Ping;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, SendTimeoutError, Sender, bounded};
 
-use crate::{AppResult, prepared_source::PreparedSource, source_config::SourceConfig};
+use crate::{
+    AppResult, prepared_source::PreparedSource, source_config::SourceConfig,
+    source_target::SourceTarget,
+};
 
 const REQUEST_CAPACITY: usize = 1;
 
@@ -25,6 +28,8 @@ pub(crate) struct LoadRequest {
 
     pub(crate) path: PathBuf,
 
+    pub(crate) target: SourceTarget,
+
     pub(crate) config: SourceConfig,
 }
 
@@ -32,6 +37,8 @@ pub(crate) struct LoadResult {
     pub(crate) id: u64,
 
     pub(crate) path: PathBuf,
+
+    pub(crate) target: SourceTarget,
 
     pub(crate) result: Result<PreparedSource, String>,
 }
@@ -84,6 +91,8 @@ fn loader_loop(
             id: request.id,
 
             path: request.path,
+
+            target: request.target,
 
             result,
         };
@@ -209,6 +218,8 @@ mod tests {
                 path: PathBuf::from("/nonexistent/rustwall-test.mp4"),
 
                 config: test_config(),
+
+                target: SourceTarget::All,
             })
             .unwrap();
 
@@ -234,6 +245,8 @@ mod tests {
                     path: PathBuf::from("/nonexistent/rustwall-test.png"),
 
                     config: test_config(),
+
+                    target: SourceTarget::All,
                 })
                 .unwrap();
 
@@ -268,6 +281,8 @@ mod tests {
                 path: path.clone(),
 
                 config: test_config(),
+
+                target: SourceTarget::All,
             })
             .unwrap();
 
@@ -311,6 +326,8 @@ mod tests {
             path: PathBuf::new(),
 
             result: Ok(PreparedSource::Gradient),
+
+            target: SourceTarget::All,
         })
         .unwrap_or_else(|_| panic!("Cannot fill result channel"));
 
@@ -326,6 +343,8 @@ mod tests {
                     path: PathBuf::new(),
 
                     result: Ok(PreparedSource::Gradient),
+
+                    target: SourceTarget::All,
                 },
             )
         });
@@ -365,6 +384,8 @@ mod tests {
                 path: PathBuf::from("/nonexistent/rustwall-test.mp4"),
 
                 config: test_config(),
+
+                target: SourceTarget::All,
             })
             .unwrap();
 
@@ -379,6 +400,36 @@ mod tests {
         let result = loader.receiver().try_recv().unwrap();
 
         assert_eq!(result.id, 42);
+
+        assert!(result.result.is_err());
+    }
+
+    #[test]
+    fn loader_preserves_target() {
+        let loader = SourceLoader::new(None).unwrap();
+
+        let target = SourceTarget::Output("HDMI-A-1".into());
+
+        loader
+            .submit(LoadRequest {
+                id: 42,
+
+                path: PathBuf::from("/nonexistent/rustwall-test.mp4"),
+
+                target: target.clone(),
+
+                config: test_config(),
+            })
+            .unwrap();
+
+        let result = loader
+            .receiver()
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+
+        assert_eq!(result.id, 42);
+
+        assert_eq!(result.target, target);
 
         assert!(result.result.is_err());
     }

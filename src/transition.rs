@@ -86,7 +86,6 @@ impl TransitionState {
         now.saturating_duration_since(self.started_at)
     }
 
-    #[cfg(test)]
     pub(crate) fn remaining(&self, now: Instant) -> Duration {
         self.duration.saturating_sub(self.elapsed(now))
     }

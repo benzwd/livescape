@@ -11,7 +11,13 @@ pub(crate) fn render_frame(state: &mut AppState, qhandle: &QueueHandle<AppState>
     }
 
     let frame_interval = state.frame_interval();
-    let time = state.source_elapsed() as f32;
+    let now = Instant::now();
+
+    let Some(source) = state.source_for_wallpaper(id) else {
+        return;
+    };
+
+    let time = source.elapsed(now) as f32;
 
     let Some(wallpaper) = state.wallpaper_mut(id) else {
         return;

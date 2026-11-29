@@ -1,59 +1,75 @@
-use crate::{
-    AppResult, backend::RenderBackend, gpu::engine::GpuEngine, media::MediaKind,
-    source::WallpaperSource, state::AppState, video::hwaccel::HwDecode,
-};
-
 use std::path::PathBuf;
 
-use crate::prepared_source::PreparedSource;
+use crate::{
+    AppResult,
+    backend::RenderBackend,
+    gpu::{engine::GpuEngine, transfer::GpuTransfer},
+    media::MediaKind,
+    prepared_source::PreparedSource,
+    source::WallpaperSource,
+    source_target::SourceTarget,
+    state::AppState,
+    video::hwaccel::HwDecode,
+};
 
-pub(crate) fn apply_prepared(
-    state: &mut AppState,
-    gpu: Option<&mut GpuEngine<'_>>,
-    path: PathBuf,
-    prepared: PreparedSource,
-) -> AppResult<()> {
-    let source = WallpaperSource::from_prepared(prepared);
+pub(crate) fn validate_source(state: &AppState, kind: MediaKind) -> AppResult<()> {
+    match kind {
+        MediaKind::Image => {
+            if state.backend == RenderBackend::Egl {
+                return Err("Image wallpapers are not supported \
+                     by the EGL backend yet"
+                    .into());
+            }
+        }
 
-    match state.backend {
-        RenderBackend::Shm => {}
+        MediaKind::Video => {
+            if state.backend == RenderBackend::Egl && state.source_config.hwdec == HwDecode::None {
+                return Err("The EGL video backend requires \
+                     hardware decoding"
+                    .into());
+            }
 
-        RenderBackend::Egl => {
-            let gpu = gpu.ok_or("GPU engine is not initialized")?;
-
-            let old_elapsed = state.source_elapsed();
-
-            gpu.replace_source(&source, &state.source, old_elapsed)?;
+            if state.gpu_transfer == GpuTransfer::Direct
+                && state.source_config.hwdec != HwDecode::Cuda
+            {
+                return Err("Direct GPU transfer requires CUDA \
+                     hardware decoding"
+                    .into());
+            }
         }
     }
-
-    state.replace_source(source);
-
-    println!("Wallpaper changed: {}", path.display(),);
-
-    state.current_wallpaper = Some(path);
 
     Ok(())
 }
 
-pub(crate) fn validate_source(state: &AppState, kind: MediaKind) -> AppResult<()> {
-    if state.backend == RenderBackend::Egl {
-        match kind {
-            MediaKind::Image => {
-                return Err("Static images are not yet \
-                     supported by the EGL backend"
-                    .into());
-            }
+pub(crate) fn apply_prepared_to(
+    state: &mut AppState,
+    gpu: Option<&mut GpuEngine<'_>>,
+    path: PathBuf,
+    prepared: PreparedSource,
+    target: SourceTarget,
+) -> AppResult<()> {
+    let wallpaper_ids = state.wallpapers_for_target(&target)?;
 
-            MediaKind::Video => {
-                if state.source_config.hwdec == HwDecode::None {
-                    return Err("EGL video rendering requires \
-                         hardware decoding"
-                        .into());
-                }
-            }
-        }
+    let source = WallpaperSource::from_prepared(prepared);
+
+    let new_source_id = state.sources.next_id();
+
+    if let Some(gpu) = gpu {
+        gpu.replace_source(state, new_source_id, &source, &wallpaper_ids)?;
     }
+
+    let actual_source_id =
+        state.replace_source(source, Some(path.clone()), &target, &wallpaper_ids);
+
+    debug_assert_eq!(actual_source_id, new_source_id,);
+
+    println!(
+        "Wallpaper changed to {} ({:?}), target: {:?}",
+        path.display(),
+        new_source_id,
+        target,
+    );
 
     Ok(())
 }

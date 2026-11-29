@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use wayland_client::Proxy;
@@ -9,21 +10,24 @@ use wayland_protocols::wp::{
 };
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::ZwlrLayerShellV1;
 
+use crate::AppResult;
 use crate::backend::RenderBackend;
 use crate::config::Config;
 use crate::gpu::transfer::GpuTransfer;
 use crate::loading::LoadingStatus;
+use crate::loading_tracker::LoadingTracker;
 use crate::output::{Output, OutputId};
+use crate::request_queue::RequestQueue;
 use crate::source::WallpaperSource;
 use crate::source_config::SourceConfig;
+use crate::source_manager::{ManagedSource, SourceId, SourceManager};
+use crate::source_target::SourceTarget;
 use crate::wallpaper::{WallpaperId, WallpaperSurface};
 use crate::wallpaper_request::WallpaperRequest;
 
 pub(crate) struct AppState {
     next_wallpaper_id: u64,
-    latest_request_id: u64,
-
-    pub(crate) source: WallpaperSource,
+    requests: RequestQueue,
 
     pub(crate) running: bool,
     pub(crate) compositor: Option<WlCompositor>,
@@ -43,20 +47,29 @@ pub(crate) struct AppState {
     pub(crate) backend: RenderBackend,
 
     pub(crate) gpu_transfer: GpuTransfer,
-    pub(crate) pending_wallpaper: Option<WallpaperRequest>,
-    pub(crate) source_start_time: Instant,
     pub(crate) source_config: SourceConfig,
-    pub(crate) current_wallpaper: Option<PathBuf>,
     pub(crate) loading_status: LoadingStatus,
+    pub(crate) loading_tracker: LoadingTracker,
+    pub(crate) sources: SourceManager,
+
+    pub(crate) default_source_id: SourceId,
 }
 
 impl AppState {
     pub(crate) fn new(config: Config, source: WallpaperSource) -> Self {
+        let mut sources = SourceManager::new();
+
+        let now = Instant::now();
+
+        let default_source_id = sources.insert(
+            source,
+            config.image.clone().or_else(|| config.video.clone()),
+            now,
+        );
+
         Self {
             next_wallpaper_id: 0,
-            latest_request_id: 0,
-
-            source,
+            requests: RequestQueue::new(),
 
             running: true,
             compositor: None,
@@ -68,7 +81,7 @@ impl AppState {
 
             wallpapers: Vec::new(),
 
-            start_time: Instant::now(),
+            start_time: now,
             target_fps: config.fps,
 
             fractional_scale_manager: None,
@@ -76,19 +89,19 @@ impl AppState {
             backend: config.backend,
 
             gpu_transfer: config.gpu_transfer,
-            pending_wallpaper: None,
-            source_start_time: Instant::now(),
+
             source_config: SourceConfig {
                 mode: config.mode,
-
                 looping: !config.no_loop,
-
                 hwdec: config.hwdec,
-
                 transfer: config.gpu_transfer.frame_transfer(),
             },
-            current_wallpaper: config.image.clone().or_else(|| config.video.clone()),
+
             loading_status: LoadingStatus::Idle,
+            loading_tracker: LoadingTracker::new(),
+
+            sources,
+            default_source_id,
         }
     }
 
@@ -174,68 +187,211 @@ impl AppState {
         }
     }
 
-    pub(crate) fn request_wallpaper(&mut self, path: PathBuf) -> u64 {
-        self.latest_request_id += 1;
+    pub(crate) fn request_wallpaper(&mut self, path: PathBuf, target: SourceTarget) -> u64 {
+        let id = self.requests.push(path.clone(), target.clone());
 
-        let id = self.latest_request_id;
+        let status = LoadingStatus::Pending { id, path };
 
-        self.loading_status = LoadingStatus::Pending {
-            id,
-            path: path.clone(),
-        };
+        self.loading_tracker.register(&target, status.clone());
 
-        self.pending_wallpaper = Some(WallpaperRequest { id, path });
+        self.loading_status = status;
 
         id
     }
 
     pub(crate) fn take_wallpaper_request(&mut self) -> Option<WallpaperRequest> {
-        self.pending_wallpaper.take()
-    }
-
-    pub(crate) fn source_elapsed(&self) -> f64 {
-        self.source_start_time.elapsed().as_secs_f64()
+        self.requests.pop()
     }
 
     pub(crate) fn reset_source_clock(&mut self) {
-        self.source_start_time = Instant::now();
+        self.sources
+            .get_mut(self.default_source_id)
+            .expect("Default source must exist")
+            .reset_clock(Instant::now());
     }
 
-    pub(crate) fn replace_source(&mut self, source: WallpaperSource) {
+    pub(crate) fn replace_source(
+        &mut self,
+        source: WallpaperSource,
+        path: Option<PathBuf>,
+        target: &SourceTarget,
+        wallpaper_ids: &[WallpaperId],
+    ) -> SourceId {
+        let now = Instant::now();
+
+        let new_source_id = self.sources.insert(source, path, now);
+
+        let managed_source = self
+            .sources
+            .get(new_source_id)
+            .expect("New source must exist");
+
+        for wallpaper in &mut self.wallpapers {
+            if !wallpaper.active || !wallpaper_ids.contains(&wallpaper.id) {
+                continue;
+            }
+
+            let old_source_id = wallpaper.source_id;
+
+            let renderer = managed_source.source.create_renderer();
+
+            wallpaper.replace_renderer(renderer);
+
+            wallpaper.source_id = new_source_id;
+
+            println!(
+                "Wallpaper {:?} source changed: {:?} -> {:?}",
+                wallpaper.id, old_source_id, new_source_id,
+            );
+        }
+
+        if matches!(target, SourceTarget::All) {
+            let old_source_id = self.default_source_id;
+
+            self.default_source_id = new_source_id;
+
+            println!(
+                "Default source changed: {:?} -> {:?}",
+                old_source_id, new_source_id,
+            );
+        }
+
+        new_source_id
+    }
+
+    pub(crate) fn is_latest_request(&self, id: u64, target: &SourceTarget) -> bool {
+        self.requests.is_latest(id, target)
+    }
+
+    fn update_loading_status(&mut self, id: u64, target: &SourceTarget, status: LoadingStatus) {
+        if !self.requests.is_latest(id, target) {
+            return;
+        }
+
+        self.loading_tracker.update(target, status.clone());
+
+        if id == self.requests.latest_id() {
+            self.loading_status = status;
+        }
+    }
+
+    pub(crate) fn mark_loading(&mut self, id: u64, path: PathBuf, target: &SourceTarget) {
+        self.update_loading_status(id, target, LoadingStatus::Loading { id, path });
+    }
+
+    pub(crate) fn mark_completed(&mut self, id: u64, path: PathBuf, target: &SourceTarget) {
+        self.update_loading_status(id, target, LoadingStatus::Completed { id, path });
+    }
+
+    pub(crate) fn mark_failed(
+        &mut self,
+        id: u64,
+        path: PathBuf,
+        target: &SourceTarget,
+        message: String,
+    ) {
+        self.update_loading_status(id, target, LoadingStatus::Failed { id, path, message });
+    }
+
+    pub(crate) fn default_source(&self) -> &ManagedSource {
+        self.sources
+            .get(self.default_source_id)
+            .expect("Default source must exist")
+    }
+
+    pub(crate) fn source_for_wallpaper(&self, id: WallpaperId) -> Option<&ManagedSource> {
+        let wallpaper = self
+            .wallpapers
+            .iter()
+            .find(|wallpaper| wallpaper.id == id && wallpaper.active)?;
+
+        self.sources.get(wallpaper.source_id)
+    }
+
+    pub(crate) fn update_sources(&mut self, now: Instant) -> AppResult<()> {
+        let changed_sources = self.sources.update_all(now)?;
+
+        if changed_sources.is_empty() {
+            return Ok(());
+        }
+
         for wallpaper in &mut self.wallpapers {
             if !wallpaper.active {
                 continue;
             }
 
-            let renderer = source.create_renderer();
-
-            wallpaper.replace_renderer(renderer);
+            if changed_sources.contains(&wallpaper.source_id) {
+                wallpaper.dirty = true;
+            }
         }
 
-        self.source = source;
-
-        self.reset_source_clock();
+        Ok(())
     }
 
-    pub(crate) fn is_latest_request(&self, id: u64) -> bool {
-        id == self.latest_request_id
+    pub(crate) fn active_source_ids(&self) -> HashSet<SourceId> {
+        let mut retained = HashSet::new();
+
+        retained.insert(self.default_source_id);
+
+        for wallpaper in &self.wallpapers {
+            if wallpaper.active {
+                retained.insert(wallpaper.source_id);
+            }
+        }
+
+        retained
     }
 
-    pub(crate) fn mark_loading(&mut self, id: u64, path: PathBuf) {
-        if self.is_latest_request(id) {
-            self.loading_status = LoadingStatus::Loading { id, path };
+    pub(crate) fn cleanup_unused_sources(&mut self, transition_sources: &HashSet<SourceId>) {
+        let mut retained = self.active_source_ids();
+
+        retained.extend(transition_sources.iter().copied());
+
+        let before = self.sources.len();
+
+        self.sources.retain_sources(&retained);
+
+        let after = self.sources.len();
+
+        if before != after {
+            println!("Unused sources cleaned up: {} -> {}", before, after,);
         }
     }
 
-    pub(crate) fn mark_completed(&mut self, id: u64, path: PathBuf) {
-        if self.is_latest_request(id) {
-            self.loading_status = LoadingStatus::Completed { id, path };
-        }
-    }
+    pub(crate) fn wallpapers_for_target(
+        &self,
+        target: &SourceTarget,
+    ) -> AppResult<Vec<WallpaperId>> {
+        let wallpapers = match target {
+            SourceTarget::All => self
+                .wallpapers
+                .iter()
+                .filter(|wallpaper| wallpaper.active)
+                .map(|wallpaper| wallpaper.id)
+                .collect(),
 
-    pub(crate) fn mark_failed(&mut self, id: u64, path: PathBuf, message: String) {
-        if self.is_latest_request(id) {
-            self.loading_status = LoadingStatus::Failed { id, path, message };
-        }
+            SourceTarget::Output(name) => {
+                let output = self
+                    .outputs
+                    .iter()
+                    .find(|output| output.ready && output.name.as_deref() == Some(name.as_str()))
+                    .ok_or_else(|| format!("Output not found: {name}"))?;
+
+                let wallpapers: Vec<_> = self
+                    .wallpapers
+                    .iter()
+                    .filter(|wallpaper| wallpaper.active && wallpaper.output_id == output.id)
+                    .map(|wallpaper| wallpaper.id)
+                    .collect();
+
+                if wallpapers.is_empty() {
+                    return Err(format!("No active wallpaper for output: {name}").into());
+                }
+
+                wallpapers
+            }
+        };
+
+        Ok(wallpapers)
     }
 }

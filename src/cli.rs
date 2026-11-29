@@ -30,6 +30,10 @@ pub(crate) enum Command {
     Set {
         /// Path to the wallpaper file
         path: PathBuf,
+
+        /// Target output (all outputs if omitted)
+        #[arg(long)]
+        output: Option<String>,
     },
 
     /// Request a graceful daemon shutdown

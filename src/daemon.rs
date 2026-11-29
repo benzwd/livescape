@@ -1,7 +1,7 @@
-use std::time::Instant;
-
 use calloop::{EventLoop, ping::make_ping};
 use calloop_wayland_source::WaylandSource;
+use std::collections::HashSet;
+use std::time::Instant;
 use wayland_client::Connection;
 
 use crate::{
@@ -137,7 +137,8 @@ pub(crate) fn run(config: Config) -> AppResult<()> {
     let mut gpu = match egl.as_ref() {
         Some(egl) => Some(GpuEngine::new(
             egl,
-            &state.source,
+            state.default_source_id,
+            &state.default_source().source,
             gpu_transfer,
             cuda_driver.as_ref(),
             transition_config,
@@ -177,29 +178,30 @@ pub(crate) fn run(config: Config) -> AppResult<()> {
 
                 let id = message.id;
 
-                if !state.is_latest_request(id) {
-                    println!("Ignoring obsolete wallpaper request #{id}");
+                let target = message.target;
 
-                    drop(message);
+                if !state.is_latest_request(id, &target) {
+                    println!("Ignoring obsolete wallpaper request #{id}");
                 } else {
                     match message.result {
                         Ok(prepared) => {
-                            let result = source_switch::apply_prepared(
+                            let result = source_switch::apply_prepared_to(
                                 &mut state,
                                 gpu.as_mut(),
                                 message.path.clone(),
                                 prepared,
+                                target.clone(),
                             );
 
                             match result {
                                 Ok(()) => {
-                                    state.mark_completed(id, message.path);
+                                    state.mark_completed(id, message.path, &target);
                                 }
 
                                 Err(error) => {
                                     eprintln!("Wallpaper activation failed: {error}");
 
-                                    state.mark_failed(id, message.path, error.to_string());
+                                    state.mark_failed(id, message.path, &target, error.to_string());
                                 }
                             }
                         }
@@ -207,7 +209,7 @@ pub(crate) fn run(config: Config) -> AppResult<()> {
                         Err(error) => {
                             eprintln!("Wallpaper loading failed: {error}");
 
-                            state.mark_failed(id, message.path, error);
+                            state.mark_failed(id, message.path, &target, error);
                         }
                     }
                 }
@@ -233,12 +235,16 @@ pub(crate) fn run(config: Config) -> AppResult<()> {
 
             let path = request.path;
 
+            let target = request.target;
+
             println!("Submitting wallpaper request #{id}: {}", path.display(),);
 
             let request = LoadRequest {
                 id,
 
                 path: path.clone(),
+
+                target: target.clone(),
 
                 config: state.source_config,
             };
@@ -247,13 +253,13 @@ pub(crate) fn run(config: Config) -> AppResult<()> {
                 Ok(()) => {
                     loading = true;
 
-                    state.mark_loading(id, path);
+                    state.mark_loading(id, path, &target);
                 }
 
                 Err(error) => {
                     eprintln!("Wallpaper submission failed: {error}");
 
-                    state.mark_failed(id, path, error.to_string());
+                    state.mark_failed(id, path, &target, error.to_string());
                 }
             }
         }
@@ -278,20 +284,16 @@ pub(crate) fn run(config: Config) -> AppResult<()> {
         // Update current source
         // -------------------------------------------------
 
-        let time = state.source_elapsed();
-
-        if state.source.update(time)? {
-            for wallpaper in &mut state.wallpapers {
-                wallpaper.dirty = true;
-            }
-        }
+        state.update_sources(Instant::now())?;
 
         // -------------------------------------------------
         // Rendering
         // -------------------------------------------------
 
         let timeout = if let Some(gpu) = gpu.as_mut() {
-            // EGL / OpenGL backend
+            // EGL / OpenGL backend.
+
+            gpu.sync_renderers(&state)?;
 
             gpu.sync_windows(&mut state)?;
 
@@ -301,11 +303,24 @@ pub(crate) fn run(config: Config) -> AppResult<()> {
                 }
             }
 
+            // Preserve sources referenced by transitions.
+
+            let transition_sources = gpu.transition_source_ids();
+
+            state.cleanup_unused_sources(&transition_sources);
+
+            // Destroy GPU renderers whose sources
+            // are no longer needed.
+
+            gpu.sync_renderers(&state)?;
+
             gpu.render_all(&mut state, &qhandle)?;
 
             gpu.next_timeout(&state)
         } else {
-            // Shared memory backend
+            // Shared memory backend.
+
+            state.cleanup_unused_sources(&HashSet::new());
 
             resize_pending_buffers(&mut state);
 

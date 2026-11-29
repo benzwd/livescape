@@ -118,9 +118,16 @@ pub(crate) fn sync_surfaces(
     for (output_id, output_proxy, output_name, scale) in selected_outputs {
         let id = state.allocate_wallpaper_id();
 
-        let renderer = state.source.create_renderer();
+        let source_id = state.default_source_id;
 
-        let mut wallpaper = WallpaperSurface::new(id, output_id, renderer);
+        let renderer = state.default_source().source.create_renderer();
+
+        let mut wallpaper = WallpaperSurface::new(id, output_id, source_id, renderer);
+
+        println!(
+            "Wallpaper {:?} assigned to source {:?}",
+            wallpaper.id, wallpaper.source_id,
+        );
 
         wallpaper.scale = scale.max(1);
 
