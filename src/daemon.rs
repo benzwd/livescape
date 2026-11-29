@@ -1,25 +1,31 @@
-use calloop::{EventLoop, ping::make_ping};
-use calloop_wayland_source::WaylandSource;
-use std::collections::HashSet;
-use std::time::Instant;
-use wayland_client::Connection;
-
 use crate::{
     AppResult,
     backend::RenderBackend,
     buffer::{init_pending_buffers, resize_pending_buffers},
     config::Config,
     gpu::{cuda::driver::CudaDriver, egl::EglContext, engine::GpuEngine, transfer::GpuTransfer},
+    hotplug::HotplugTracker,
     ipc::event_loop::init_ipc,
+    paths::AppPaths,
+    persistent_store::PersistentStore,
     renderer::render_all,
     scheduler,
     signals::init_signals,
-    source::WallpaperSource,
     source_loader::{LoadRequest, SourceLoader},
     source_switch,
+    source_target::SourceTarget,
+    startup,
     state::AppState,
+    wallpaper_request::RequestOrigin,
     wayland::sync_surfaces,
 };
+
+use calloop::{EventLoop, ping::make_ping};
+use calloop_wayland_source::WaylandSource;
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::time::Instant;
+use wayland_client::Connection;
 
 pub(crate) fn run(mut config: Config) -> AppResult<()> {
     config.validate()?;
@@ -30,13 +36,9 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
 
     println!("GPU transfer strategy: {:?}", config.gpu_transfer,);
 
-    if let Some(path) = config.image.as_mut() {
-        *path = path.canonicalize()?;
-    }
+    let paths = AppPaths::discover()?;
 
-    if let Some(path) = config.video.as_mut() {
-        *path = path.canonicalize()?;
-    }
+    let mut persistent_store = PersistentStore::load(paths.state_file())?;
     // -------------------------------------------------
     // Event loop
     // -------------------------------------------------
@@ -60,14 +62,9 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
     // Wallpaper source
     // -------------------------------------------------
 
-    let source = WallpaperSource::load(
-        config.image.as_deref(),
-        config.video.as_deref(),
-        config.mode,
-        !config.no_loop,
-        config.hwdec,
-        config.gpu_transfer.frame_transfer(),
-    )?;
+    let explicit_media = startup::has_explicit_media(&config);
+
+    let source = startup::load_initial_source(&mut config, persistent_store.state())?;
 
     // -------------------------------------------------
     // Wayland connection
@@ -169,6 +166,16 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
     // -------------------------------------------------
     // Main event loop
     // -------------------------------------------------
+    sync_surfaces(&mut state, &qhandle)?;
+
+    startup::restore_output_assignments(
+        &mut state,
+        gpu.as_mut(),
+        persistent_store.state(),
+        explicit_media,
+    );
+
+    let mut hotplug = HotplugTracker::new(&state);
 
     // -------------------------------------------------
     // Main event loop
@@ -187,6 +194,8 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
 
                 let target = message.target;
 
+                let origin = message.origin;
+
                 if !state.is_latest_request(id, &target) {
                     println!("Ignoring obsolete wallpaper request #{id}");
                 } else {
@@ -202,7 +211,14 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
 
                             match result {
                                 Ok(()) => {
-                                    state.mark_completed(id, message.path, &target);
+                                    complete_wallpaper_request(
+                                        &mut state,
+                                        &mut persistent_store,
+                                        id,
+                                        message.path,
+                                        &target,
+                                        origin,
+                                    );
                                 }
 
                                 Err(error) => {
@@ -248,6 +264,8 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
 
             let target = request.target;
 
+            let origin = request.origin;
+
             if let Some(source_id) = state.sources.find_by_path(&path) {
                 println!(
                     "Request #{id}: reusing {:?} for {}",
@@ -264,11 +282,18 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
 
                 match result {
                     Ok(()) => {
-                        state.mark_completed(id, path, &target);
+                        complete_wallpaper_request(
+                            &mut state,
+                            &mut persistent_store,
+                            id,
+                            path,
+                            &target,
+                            origin,
+                        );
                     }
 
                     Err(error) => {
-                        eprintln!("Source reuse failed: {error}");
+                        eprintln!("Failed to reuse wallpaper source: {error}");
 
                         state.mark_failed(id, path, &target, error.to_string());
                     }
@@ -284,6 +309,7 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
                 path: path.clone(),
                 target: target.clone(),
                 config: state.source_config,
+                origin,
             };
 
             match loader.submit(request) {
@@ -316,6 +342,12 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
         // -------------------------------------------------
 
         sync_surfaces(&mut state, &qhandle)?;
+
+        hotplug.update(&state);
+
+        if !explicit_media && !loading && !state.has_pending_requests() {
+            hotplug.restore_pending(&mut state, gpu.as_mut(), persistent_store.state());
+        }
 
         // -------------------------------------------------
         // Update current source
@@ -375,6 +407,12 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
         // -------------------------------------------------
         // Dispatch events
         // -------------------------------------------------
+
+        let timeout = if !loading && state.has_pending_requests() {
+            Some(std::time::Duration::ZERO)
+        } else {
+            timeout
+        };
 
         event_loop.dispatch(timeout, &mut state)?;
     }
@@ -437,4 +475,34 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
     println!("Rustwall stopped successfully");
 
     Ok(())
+}
+
+fn complete_wallpaper_request(
+    state: &mut AppState,
+    persistent_store: &mut PersistentStore,
+    id: u64,
+    path: PathBuf,
+    target: &SourceTarget,
+    origin: RequestOrigin,
+) {
+    state.mark_completed(id, path.clone(), target);
+
+    if origin == RequestOrigin::Restore {
+        return;
+    }
+
+    match persistent_store.record_assignment(target, Some(path), origin) {
+        Ok(()) => {
+            println!(
+                "Wallpaper assignment saved to {}",
+                persistent_store.path().display(),
+            );
+        }
+
+        Err(error) => {
+            eprintln!("Failed to save wallpaper assignment: {error}");
+
+            eprintln!("Wallpaper remains active, but persistence is not guaranteed");
+        }
+    }
 }

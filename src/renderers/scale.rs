@@ -4,8 +4,10 @@ use image::{
     DynamicImage, RgbImage,
     imageops::{self, FilterType},
 };
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub(crate) enum ScaleMode {
     Fill,
     Fit,

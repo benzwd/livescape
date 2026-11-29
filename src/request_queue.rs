@@ -3,7 +3,10 @@ use std::{
     path::PathBuf,
 };
 
-use crate::{source_target::SourceTarget, wallpaper_request::WallpaperRequest};
+use crate::{
+    source_target::SourceTarget,
+    wallpaper_request::{RequestOrigin, WallpaperRequest},
+};
 
 #[derive(Default)]
 pub(crate) struct RequestQueue {
@@ -21,7 +24,12 @@ impl RequestQueue {
         Self::default()
     }
 
-    pub(crate) fn push(&mut self, path: PathBuf, target: SourceTarget) -> u64 {
+    pub(crate) fn push_with_origin(
+        &mut self,
+        path: PathBuf,
+        target: SourceTarget,
+        origin: RequestOrigin,
+    ) -> u64 {
         self.next_id = self.next_id.checked_add(1).expect("Request ID overflow");
 
         let id = self.next_id;
@@ -31,7 +39,6 @@ impl RequestQueue {
                 self.latest_global = Some(id);
 
                 self.latest_by_output.clear();
-
                 self.pending.clear();
             }
 
@@ -42,10 +49,18 @@ impl RequestQueue {
             }
         }
 
-        self.pending
-            .push_back(WallpaperRequest { id, path, target });
+        self.pending.push_back(WallpaperRequest {
+            id,
+            path,
+            target,
+            origin,
+        });
 
         id
+    }
+
+    pub(crate) fn push(&mut self, path: PathBuf, target: SourceTarget) -> u64 {
+        self.push_with_origin(path, target, RequestOrigin::User)
     }
 
     pub(crate) fn pop(&mut self) -> Option<WallpaperRequest> {
@@ -69,6 +84,10 @@ impl RequestQueue {
 
     pub(crate) fn latest_id(&self) -> u64 {
         self.next_id
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.pending.is_empty()
     }
 }
 
@@ -230,5 +249,54 @@ mod tests {
         assert!(!queue.is_latest(first, &SourceTarget::All,));
 
         assert!(queue.is_latest(second, &SourceTarget::All,));
+    }
+
+    #[test]
+    fn default_request_origin_is_user() {
+        let mut queue = RequestQueue::new();
+
+        queue.push(PathBuf::from("/media/bg.mp4"), SourceTarget::All);
+
+        let request = queue.pop().unwrap();
+
+        assert_eq!(request.origin, RequestOrigin::User,);
+    }
+
+    #[test]
+    fn restoration_origin_is_preserved() {
+        let mut queue = RequestQueue::new();
+
+        queue.push_with_origin(
+            PathBuf::from("/media/bg.mp4"),
+            SourceTarget::Output("DP-2".into()),
+            RequestOrigin::Restore,
+        );
+
+        let request = queue.pop().unwrap();
+
+        assert_eq!(request.origin, RequestOrigin::Restore,);
+    }
+
+    #[test]
+    fn user_request_replaces_pending_restoration() {
+        let mut queue = RequestQueue::new();
+
+        let target = SourceTarget::Output("DP-2".into());
+
+        queue.push_with_origin(
+            PathBuf::from("/media/old.mp4"),
+            target.clone(),
+            RequestOrigin::Restore,
+        );
+
+        let id = queue.push(PathBuf::from("/media/new.mp4"), target);
+
+        let request = queue.pop().unwrap();
+
+        assert_eq!(request.id, id);
+
+        assert_eq!(request.origin, RequestOrigin::User,);
+
+        assert!(queue.pop().is_none());
     }
 }

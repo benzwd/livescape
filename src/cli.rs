@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-use crate::config::Config;
+use crate::config::DaemonArgs;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -18,7 +18,7 @@ pub(crate) struct Cli {
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
     /// Start the wallpaper daemon
-    Daemon(Config),
+    Daemon(DaemonArgs),
 
     /// Check whether the daemon is responding
     Ping,

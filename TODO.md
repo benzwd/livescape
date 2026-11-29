@@ -32,3 +32,12 @@
 - [ ] Add transitions for the SHM backend.
 - [ ] Add automated GPU transition and resource lifecycle tests.
 - [ ] Benchmark GPU usage and memory consumption during transitions.
+
+## Persistence and configuration
+
+- [ ] Automatically recover stale IPC sockets safely.
+- [ ] Expose persistence errors through IPC status.
+- [ ] Retry failed state saves.
+- [ ] Refine explicit CLI media priority during hotplug.
+- [ ] Handle repeated hotplug events during source loading.
+- [ ] Add automated integration tests for the daemon request loop.

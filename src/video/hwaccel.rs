@@ -5,10 +5,12 @@ use clap::ValueEnum;
 use ffmpeg_next as ffmpeg;
 
 use ffmpeg::{codec, ffi, format::Pixel, frame::Video};
+use serde::{Deserialize, Serialize};
 
 use crate::AppResult;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub(crate) enum HwDecode {
     None,
     Auto,

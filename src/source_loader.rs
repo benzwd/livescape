@@ -14,7 +14,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, SendTimeoutError, Sender, bo
 
 use crate::{
     AppResult, prepared_source::PreparedSource, source_config::SourceConfig,
-    source_target::SourceTarget,
+    source_target::SourceTarget, wallpaper_request::RequestOrigin,
 };
 
 const REQUEST_CAPACITY: usize = 1;
@@ -25,22 +25,18 @@ const CHANNEL_TIMEOUT: Duration = Duration::from_millis(20);
 
 pub(crate) struct LoadRequest {
     pub(crate) id: u64,
-
     pub(crate) path: PathBuf,
-
     pub(crate) target: SourceTarget,
-
     pub(crate) config: SourceConfig,
+    pub(crate) origin: RequestOrigin,
 }
 
 pub(crate) struct LoadResult {
     pub(crate) id: u64,
-
     pub(crate) path: PathBuf,
-
     pub(crate) target: SourceTarget,
-
     pub(crate) result: Result<PreparedSource, String>,
+    pub(crate) origin: RequestOrigin,
 }
 
 pub(crate) struct SourceLoader {
@@ -93,6 +89,7 @@ fn loader_loop(
             path: request.path,
 
             target: request.target,
+            origin: request.origin,
 
             result,
         };
@@ -220,6 +217,8 @@ mod tests {
                 config: test_config(),
 
                 target: SourceTarget::All,
+
+                origin: RequestOrigin::User,
             })
             .unwrap();
 
@@ -247,6 +246,8 @@ mod tests {
                     config: test_config(),
 
                     target: SourceTarget::All,
+
+                    origin: RequestOrigin::User,
                 })
                 .unwrap();
 
@@ -283,6 +284,8 @@ mod tests {
                 config: test_config(),
 
                 target: SourceTarget::All,
+
+                origin: RequestOrigin::User,
             })
             .unwrap();
 
@@ -328,6 +331,8 @@ mod tests {
             result: Ok(PreparedSource::Gradient),
 
             target: SourceTarget::All,
+
+            origin: RequestOrigin::User,
         })
         .unwrap_or_else(|_| panic!("Cannot fill result channel"));
 
@@ -345,6 +350,8 @@ mod tests {
                     result: Ok(PreparedSource::Gradient),
 
                     target: SourceTarget::All,
+
+                    origin: RequestOrigin::User,
                 },
             )
         });
@@ -386,6 +393,8 @@ mod tests {
                 config: test_config(),
 
                 target: SourceTarget::All,
+
+                origin: RequestOrigin::Restore,
             })
             .unwrap();
 
@@ -400,6 +409,7 @@ mod tests {
         let result = loader.receiver().try_recv().unwrap();
 
         assert_eq!(result.id, 42);
+        assert_eq!(result.origin, RequestOrigin::Restore,);
 
         assert!(result.result.is_err());
     }
@@ -419,6 +429,8 @@ mod tests {
                 target: target.clone(),
 
                 config: test_config(),
+
+                origin: RequestOrigin::User,
             })
             .unwrap();
 

@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use clap::ValueEnum;
+use serde::{Deserialize, Serialize};
 
 pub(crate) const DEFAULT_TRANSITION_DURATION: Duration = Duration::from_millis(800);
 
@@ -8,7 +9,8 @@ pub(crate) const DEFAULT_TRANSITION_DURATION: Duration = Duration::from_millis(8
 // Easing
 // -------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub(crate) enum Easing {
     Linear,
 

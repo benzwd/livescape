@@ -23,7 +23,7 @@ use crate::source_config::SourceConfig;
 use crate::source_manager::{ManagedSource, SourceId, SourceManager};
 use crate::source_target::SourceTarget;
 use crate::wallpaper::{WallpaperId, WallpaperSurface};
-use crate::wallpaper_request::WallpaperRequest;
+use crate::wallpaper_request::{RequestOrigin, WallpaperRequest};
 
 pub(crate) struct AppState {
     next_wallpaper_id: u64,
@@ -190,13 +190,27 @@ impl AppState {
     pub(crate) fn request_wallpaper(&mut self, path: PathBuf, target: SourceTarget) -> u64 {
         let id = self.requests.push(path.clone(), target.clone());
 
-        let status = LoadingStatus::Pending { id, path };
-
-        self.loading_tracker.register(&target, status.clone());
-
-        self.loading_status = status;
+        self.register_wallpaper_request(id, path, &target);
 
         id
+    }
+
+    pub(crate) fn request_restoration(&mut self, path: PathBuf, target: SourceTarget) -> u64 {
+        let id =
+            self.requests
+                .push_with_origin(path.clone(), target.clone(), RequestOrigin::Restore);
+
+        self.register_wallpaper_request(id, path, &target);
+
+        id
+    }
+
+    fn register_wallpaper_request(&mut self, id: u64, path: PathBuf, target: &SourceTarget) {
+        let status = LoadingStatus::Pending { id, path };
+
+        self.loading_tracker.register(target, status.clone());
+
+        self.loading_status = status;
     }
 
     pub(crate) fn take_wallpaper_request(&mut self) -> Option<WallpaperRequest> {
@@ -421,5 +435,9 @@ impl AppState {
             })
             .map(|wallpaper| wallpaper.id)
             .collect()
+    }
+
+    pub(crate) fn has_pending_requests(&self) -> bool {
+        !self.requests.is_empty()
     }
 }
