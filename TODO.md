@@ -41,3 +41,24 @@
 - [ ] Refine explicit CLI media priority during hotplug.
 - [ ] Handle repeated hotplug events during source loading.
 - [ ] Add automated integration tests for the daemon request loop.
+
+## GUI
+
+- [ ] Implement Displays page.
+- [ ] Implement Settings page.
+- [ ] Implement remote wallpaper catalog.
+- [ ] Add animated wallpaper previews.
+- [ ] Improve gallery layout and visual polish.
+- [ ] Improve request tracking across daemon restarts.
+- [ ] Handle concurrent IPC requests more reliably.
+- [ ] Add a timeout for wallpaper request tracking.
+- [ ] Require explicit target selection after display removal.
+- [ ] Review vendored xattr patch when dependencies are updated.
+
+
+## Known bugs
+
+- [ ] Fix wallpaper restoration after display reconnection.
+  - Previously assigned video is not restored after hotplug.
+  - Check persistent assignments and source reuse.
+  - Add regression test.

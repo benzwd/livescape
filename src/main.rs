@@ -6,6 +6,8 @@ mod config;
 mod daemon;
 mod diagnostics;
 mod gpu;
+#[cfg(feature = "gui")]
+mod gui;
 mod hotplug;
 mod ipc;
 mod library;
@@ -69,5 +71,8 @@ fn main() -> AppResult<()> {
         Command::Stop => ipc::client::stop(),
 
         Command::Debug { command } => diagnostics::run(command),
+
+        #[cfg(feature = "gui")]
+        Command::Gui => gui::run(),
     }
 }

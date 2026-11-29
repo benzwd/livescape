@@ -44,6 +44,9 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: DebugCommand,
     },
+
+    #[cfg(feature = "gui")]
+    Gui,
 }
 
 #[derive(Debug, Subcommand)]

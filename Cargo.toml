@@ -10,6 +10,9 @@ clap = { version = "4.6.9", features = ["derive"] }
 crossbeam-channel = "0.5.17"
 ffmpeg-next = { version = "9.1.0", default-features = false, features = ["codec", "format", "software-scaling"] }
 glow = "0.18.0"
+gpui = { version = "=0.2.2", default-features = false, features = ["wayland"], optional = true }
+gpui-component = { version = "=0.5.1", optional = true }
+gpui-component-assets = { version = "=0.5.1", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 khronos-egl = { version = "6.0.0", features = ["dynamic"] }
 libloading = "0.9.1"
@@ -24,3 +27,13 @@ wayland-egl = "0.32.11"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 
+[features]
+default = []
+gui = [
+    "dep:gpui",
+    "dep:gpui-component",
+    "dep:gpui-component-assets",
+]
+
+[patch.crates-io]
+xattr = { path = "vendor/xattr" }
