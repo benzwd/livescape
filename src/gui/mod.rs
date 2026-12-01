@@ -2,6 +2,7 @@ mod active_wallpapers;
 mod app;
 mod apply;
 mod connection;
+mod displays;
 mod gallery;
 mod header;
 mod import;
@@ -11,6 +12,7 @@ mod page;
 mod sidebar;
 mod target_selector;
 mod theme;
+
 use std::path::Path;
 
 use gpui::{App, AppContext, Application, Bounds, WindowBounds, WindowOptions, px, size};

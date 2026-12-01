@@ -1,0 +1,88 @@
+pkgname=rustwall
+pkgver=1.0.0
+pkgrel=1
+
+pkgdesc="Animated wallpaper manager for Wayland and Hyprland"
+arch=('x86_64')
+url="https://github.com/TON_COMPTE/rustwall"
+
+# À adapter à la licence réellement présente dans le dépôt.
+license=('MIT')
+
+depends=(
+  'wayland'
+  'wayland-protocols'
+  'libxkbcommon'
+  'fontconfig'
+  'freetype2'
+  'ffmpeg'
+  'vulkan-icd-loader'
+)
+
+makedepends=(
+  'rust'
+  'cargo'
+  'clang'
+  'pkgconf'
+)
+
+optdepends=(
+  'nvidia-utils: NVIDIA CUDA acceleration'
+)
+
+install=rustwall.install
+
+source=(
+  "$pkgname-$pkgver.tar.gz::https://github.com/benzwd/rustwall/archive/refs/tags/v$pkgver.tar.gz"
+)
+
+# À remplacer par le SHA256 réel de l'archive.
+sha256sums=('SKIP')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  export CARGO_HOME="$srcdir/cargo-home"
+  export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+
+  cargo build \
+    --release \
+    --locked \
+    --offline \
+    --features gui
+}
+
+check() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  cargo test \
+    --release \
+    --locked \
+    --offline \
+    --features gui
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+
+  install -Dm755 target/release/rustwall \
+    "$pkgdir/usr/bin/rustwall"
+
+  install -Dm644 packaging/arch/rustwall.service \
+    "$pkgdir/usr/lib/systemd/user/rustwall.service"
+
+  install -Dm644 packaging/arch/rustwall.desktop \
+    "$pkgdir/usr/share/applications/rustwall.desktop"
+
+  install -Dm644 packaging/arch/rustwall.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/rustwall.svg"
+
+  install -Dm644 assets/catalog.toml \
+    "$pkgdir/usr/share/rustwall/catalog.toml"
+
+  if [[ -d assets/wallpapers ]]; then
+    install -d "$pkgdir/usr/share/rustwall/wallpapers"
+    cp -a assets/wallpapers/. \
+      "$pkgdir/usr/share/rustwall/wallpapers/"
+  fi
+}

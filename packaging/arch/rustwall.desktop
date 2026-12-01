@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Rustwall
+Comment=Animated wallpaper manager for Wayland
+Exec=rustwall gui
+Icon=rustwall
+Terminal=false
+Type=Application
+Categories=Utility;Settings;
+StartupNotify=true
