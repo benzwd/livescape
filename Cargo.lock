@@ -3413,6 +3413,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
+name = "livescape"
+version = "0.1.0"
+dependencies = [
+ "calloop 0.14.5",
+ "calloop-wayland-source 0.4.1",
+ "clap",
+ "crossbeam-channel",
+ "ffmpeg-next",
+ "glow 0.18.0",
+ "gpui",
+ "gpui-component",
+ "gpui-component-assets",
+ "image",
+ "khronos-egl",
+ "libloading 0.9.1",
+ "memmap2",
+ "rustix 1.1.6",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+ "wayland-client",
+ "wayland-egl",
+ "wayland-protocols 0.32.13",
+ "wayland-protocols-wlr",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5149,34 +5177,6 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "rustwall"
-version = "0.1.0"
-dependencies = [
- "calloop 0.14.5",
- "calloop-wayland-source 0.4.1",
- "clap",
- "crossbeam-channel",
- "ffmpeg-next",
- "glow 0.18.0",
- "gpui",
- "gpui-component",
- "gpui-component-assets",
- "image",
- "khronos-egl",
- "libloading 0.9.1",
- "memmap2",
- "rustix 1.1.6",
- "serde",
- "serde_json",
- "tempfile",
- "toml 1.2.3+spec-1.1.0",
- "wayland-client",
- "wayland-egl",
- "wayland-protocols 0.32.13",
- "wayland-protocols-wlr",
-]
 
 [[package]]
 name = "rustybuzz"

@@ -20,7 +20,7 @@ use gpui::{App, AppContext, Application, Bounds, WindowBounds, WindowOptions, px
 use gpui_component::Root;
 use gpui_component_assets::Assets;
 
-use app::RustwallApp;
+use app::LivescapeApp;
 
 use crate::{AppResult, library::Library, paths::AppPaths};
 
@@ -30,7 +30,7 @@ pub(crate) fn run() -> AppResult<()> {
     let builtin_root = if Path::new("assets/catalog.toml").is_file() {
         Path::new("assets")
     } else {
-        Path::new("/usr/share/rustwall")
+        Path::new("/usr/share/livescape")
     };
 
     let mut library = Library::load(&paths, builtin_root)?;
@@ -55,7 +55,7 @@ pub(crate) fn run() -> AppResult<()> {
                 },
                 move |window, cx| {
                     let view = cx.new(|cx| {
-                        let mut app = RustwallApp::new(library, paths);
+                        let mut app = LivescapeApp::new(library, paths);
 
                         app.start_daemon_monitor(window, cx);
 
@@ -65,7 +65,7 @@ pub(crate) fn run() -> AppResult<()> {
                     cx.new(|cx| Root::new(view, window, cx))
                 },
             )
-            .expect("Failed to open Rustwall window");
+            .expect("Failed to open Livescape window");
 
             cx.activate(true);
 

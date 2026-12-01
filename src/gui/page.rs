@@ -35,7 +35,7 @@ impl Page {
             Self::Personal => "Manage your imported wallpapers",
             Self::Discover => "Discover new wallpapers",
             Self::Outputs => "Manage your connected displays",
-            Self::Settings => "Configure Rustwall",
+            Self::Settings => "Configure Livescape",
         }
     }
 

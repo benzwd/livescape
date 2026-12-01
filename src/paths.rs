@@ -7,7 +7,7 @@ use std::{
 
 use crate::AppResult;
 
-const APP_NAME: &str = "rustwall";
+const APP_NAME: &str = "livescape";
 
 #[derive(Debug, Clone)]
 pub(crate) struct AppPaths {
@@ -109,19 +109,22 @@ mod tests {
 
         assert_eq!(
             paths.config_dir,
-            PathBuf::from("/home/user/.config/rustwall"),
+            PathBuf::from("/home/user/.config/livescape"),
         );
 
         assert_eq!(
             paths.state_dir,
-            PathBuf::from("/home/user/.local/state/rustwall"),
+            PathBuf::from("/home/user/.local/state/livescape"),
         );
 
-        assert_eq!(paths.cache_dir, PathBuf::from("/home/user/.cache/rustwall"),);
+        assert_eq!(
+            paths.cache_dir,
+            PathBuf::from("/home/user/.cache/livescape"),
+        );
 
         assert_eq!(
             paths.data_dir,
-            PathBuf::from("/home/user/.local/share/rustwall"),
+            PathBuf::from("/home/user/.local/share/livescape"),
         );
     }
 
@@ -135,13 +138,13 @@ mod tests {
             Some("/custom/data".into()),
         );
 
-        assert_eq!(paths.config_dir, PathBuf::from("/custom/config/rustwall"),);
+        assert_eq!(paths.config_dir, PathBuf::from("/custom/config/livescape"),);
 
-        assert_eq!(paths.state_dir, PathBuf::from("/custom/state/rustwall"),);
+        assert_eq!(paths.state_dir, PathBuf::from("/custom/state/livescape"),);
 
-        assert_eq!(paths.cache_dir, PathBuf::from("/custom/cache/rustwall"),);
+        assert_eq!(paths.cache_dir, PathBuf::from("/custom/cache/livescape"),);
 
-        assert_eq!(paths.data_dir, PathBuf::from("/custom/data/rustwall"),);
+        assert_eq!(paths.data_dir, PathBuf::from("/custom/data/livescape"),);
     }
 
     #[test]
@@ -179,7 +182,7 @@ mod tests {
 
         assert_eq!(
             paths.config_file(),
-            PathBuf::from("/home/user/.config/rustwall/config.toml"),
+            PathBuf::from("/home/user/.config/livescape/config.toml"),
         );
     }
 
@@ -189,7 +192,7 @@ mod tests {
 
         assert_eq!(
             paths.state_file(),
-            PathBuf::from("/home/user/.local/state/rustwall/state.toml"),
+            PathBuf::from("/home/user/.local/state/livescape/state.toml"),
         );
     }
 
@@ -199,7 +202,7 @@ mod tests {
 
         assert_eq!(
             paths.thumbnails_dir(),
-            PathBuf::from("/home/user/.cache/rustwall/thumbnails"),
+            PathBuf::from("/home/user/.cache/livescape/thumbnails"),
         );
     }
 
@@ -209,7 +212,7 @@ mod tests {
 
         assert_eq!(
             paths.wallpapers_dir(),
-            PathBuf::from("/home/user/.local/share/rustwall/wallpapers"),
+            PathBuf::from("/home/user/.local/share/livescape/wallpapers"),
         );
     }
 

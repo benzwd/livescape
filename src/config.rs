@@ -160,7 +160,7 @@ mod tests {
     }
 
     fn parse_args(args: &[&str]) -> DaemonArgs {
-        TestCli::try_parse_from(std::iter::once("rustwall").chain(args.iter().copied()))
+        TestCli::try_parse_from(std::iter::once("livescape").chain(args.iter().copied()))
             .unwrap()
             .daemon
     }
@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn reject_conflicting_loop_arguments() {
-        let result = TestCli::try_parse_from(["rustwall", "--loop", "--no-loop"]);
+        let result = TestCli::try_parse_from(["livescape", "--loop", "--no-loop"]);
 
         assert!(result.is_err());
     }

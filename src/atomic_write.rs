@@ -71,7 +71,7 @@ mod tests {
     fn creates_parent_directories() {
         let directory = tempfile::tempdir().unwrap();
 
-        let path = directory.path().join("rustwall").join("state.toml");
+        let path = directory.path().join("livescape").join("state.toml");
 
         atomic_write(&path, b"version = 1").unwrap();
 

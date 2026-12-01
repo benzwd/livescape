@@ -5,14 +5,14 @@ use gpui_component::{
     button::{Button, ButtonVariants},
 };
 
-use super::{app::RustwallApp, apply::ApplyState, connection::ConnectionState};
+use super::{app::LivescapeApp, apply::ApplyState, connection::ConnectionState};
 use crate::source_target::SourceTarget;
 
 fn render_target(
     label: String,
     target: SourceTarget,
     selected: bool,
-    cx: &mut Context<RustwallApp>,
+    cx: &mut Context<LivescapeApp>,
 ) -> Button {
     let button = Button::new(gpui::SharedString::from(format!("target:{target:?}")))
         .label(label)
@@ -32,7 +32,7 @@ pub(crate) fn render(
     selected_target: &SourceTarget,
     can_apply: bool,
     apply_state: &ApplyState,
-    cx: &mut Context<RustwallApp>,
+    cx: &mut Context<LivescapeApp>,
 ) -> impl IntoElement + use<> {
     let mut targets = div().flex().items_center().flex_wrap().gap_2();
 

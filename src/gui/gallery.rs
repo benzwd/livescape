@@ -7,14 +7,14 @@ use gpui_component::{ActiveTheme, StyledExt};
 use crate::library::{Library, entry::LibraryEntry, origin::WallpaperOrigin};
 
 use super::active_wallpapers::ActiveWallpapers;
-use super::{app::RustwallApp, page::Page};
+use super::{app::LivescapeApp, page::Page};
 use gpui::rgb;
 
 fn render_card(
     entry: &LibraryEntry,
     selected: bool,
     active_outputs: &[String],
-    cx: &mut Context<RustwallApp>,
+    cx: &mut Context<LivescapeApp>,
 ) -> impl IntoElement + use<> {
     let is_active = !active_outputs.is_empty();
 
@@ -83,7 +83,7 @@ fn render_card(
         )
 }
 
-fn render_thumbnail(entry: &LibraryEntry, cx: &mut Context<RustwallApp>) -> Div {
+fn render_thumbnail(entry: &LibraryEntry, cx: &mut Context<LivescapeApp>) -> Div {
     let container = div()
         .w_full()
         .h(px(135.0))
@@ -108,7 +108,7 @@ pub(crate) fn render(
     selected: Option<&Path>,
     page: Page,
     active_wallpapers: &ActiveWallpapers,
-    cx: &mut Context<RustwallApp>,
+    cx: &mut Context<LivescapeApp>,
 ) -> impl IntoElement + use<> {
     let entries: Vec<_> = library
         .entries()

@@ -30,7 +30,7 @@ use wayland_client::Connection;
 pub(crate) fn run(mut config: Config) -> AppResult<()> {
     config.validate()?;
 
-    println!("Starting Rustwall daemon");
+    println!("Starting Livescape daemon");
 
     println!("Rendering backend: {:?}", config.backend,);
 
@@ -151,7 +151,7 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
         None => None,
     };
 
-    println!("Rustwall daemon initialized");
+    println!("Livescape daemon initialized");
 
     let (loader_ping, loader_ping_source) = make_ping()?;
 
@@ -472,7 +472,7 @@ pub(crate) fn run(mut config: Config) -> AppResult<()> {
 
     drop(event_loop);
 
-    println!("Rustwall stopped successfully");
+    println!("Livescape stopped successfully");
 
     Ok(())
 }

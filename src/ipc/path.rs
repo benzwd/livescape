@@ -2,7 +2,7 @@ use std::{env, path::PathBuf};
 
 use crate::AppResult;
 
-const SOCKET_DIRECTORY: &str = "rustwall";
+const SOCKET_DIRECTORY: &str = "livescape";
 
 const SOCKET_FILENAME: &str = "control.sock";
 

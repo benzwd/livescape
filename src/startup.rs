@@ -220,8 +220,9 @@ mod tests {
     }
 
     fn config(args: &[&str]) -> Config {
-        let args = TestCli::try_parse_from(std::iter::once("rustwall").chain(args.iter().copied()))
-            .unwrap();
+        let args =
+            TestCli::try_parse_from(std::iter::once("livescape").chain(args.iter().copied()))
+                .unwrap();
 
         Config::resolve(args.daemon, PersistentConfig::default()).unwrap()
     }

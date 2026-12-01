@@ -6,7 +6,7 @@ use crate::config::DaemonArgs;
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "rustwall",
+    name = "livescape",
     version,
     about = "Animated wallpaper engine for Wayland"
 )]

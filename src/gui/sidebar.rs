@@ -7,12 +7,12 @@ use gpui_component::{
     button::{Button, ButtonVariants},
 };
 
-use super::{app::RustwallApp, page::Page};
+use super::{app::LivescapeApp, page::Page};
 
 pub(crate) fn render(
     active_page: Page,
     connection: &ConnectionState,
-    cx: &mut Context<RustwallApp>,
+    cx: &mut Context<LivescapeApp>,
 ) -> impl IntoElement {
     div()
         .w(px(220.0))
@@ -42,7 +42,7 @@ pub(crate) fn render(
         .child(render_footer(connection, cx))
 }
 
-fn render_brand(cx: &mut Context<RustwallApp>) -> impl IntoElement {
+fn render_brand(cx: &mut Context<LivescapeApp>) -> impl IntoElement {
     div()
         .flex()
         .items_center()
@@ -65,7 +65,7 @@ fn render_brand(cx: &mut Context<RustwallApp>) -> impl IntoElement {
             div()
                 .flex()
                 .flex_col()
-                .child(div().font_semibold().child("Rustwall"))
+                .child(div().font_semibold().child("Livescape"))
                 .child(
                     div()
                         .text_xs()
@@ -79,7 +79,7 @@ fn render_section(
     title: &'static str,
     pages: &[Page],
     active_page: Page,
-    cx: &mut Context<RustwallApp>,
+    cx: &mut Context<LivescapeApp>,
 ) -> impl IntoElement {
     div()
         .flex()
@@ -103,7 +103,7 @@ fn render_section(
         )
 }
 
-fn render_item(page: Page, active_page: Page, cx: &mut Context<RustwallApp>) -> Button {
+fn render_item(page: Page, active_page: Page, cx: &mut Context<LivescapeApp>) -> Button {
     let button = Button::new(page.title())
         .w_full()
         .justify_start()
@@ -120,7 +120,7 @@ fn render_item(page: Page, active_page: Page, cx: &mut Context<RustwallApp>) -> 
     }
 }
 
-fn render_footer(connection: &ConnectionState, cx: &mut Context<RustwallApp>) -> impl IntoElement {
+fn render_footer(connection: &ConnectionState, cx: &mut Context<LivescapeApp>) -> impl IntoElement {
     div()
         .flex()
         .items_center()

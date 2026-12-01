@@ -16,7 +16,7 @@ use super::apply::ApplyState;
 use crate::library::Library;
 use crate::paths::AppPaths;
 
-pub(crate) struct RustwallApp {
+pub(crate) struct LivescapeApp {
     active_page: Page,
     library: Library,
     selected_wallpaper: Option<PathBuf>,
@@ -28,7 +28,7 @@ pub(crate) struct RustwallApp {
     active_wallpapers: ActiveWallpapers,
 }
 
-impl RustwallApp {
+impl LivescapeApp {
     pub(crate) fn new(library: Library, paths: AppPaths) -> Self {
         Self {
             active_page: Page::default(),
@@ -223,7 +223,7 @@ impl RustwallApp {
                     this.connection = match result {
                         Ok(status) => {
                             if !was_connected {
-                                println!("Connected to Rustwall daemon");
+                                println!("Connected to Livescape daemon");
                             }
 
                             ConnectionState::Connected(status)
@@ -416,7 +416,7 @@ impl RustwallApp {
     }
 }
 
-impl Render for RustwallApp {
+impl Render for LivescapeApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()

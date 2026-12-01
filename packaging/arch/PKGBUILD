@@ -1,88 +1,81 @@
-pkgname=rustwall
-pkgver=1.0.0
+# Maintainer: ben <benzwd59@gmail.com>
+
+pkgname=livescape
+pkgver=0.1.0
 pkgrel=1
-
-pkgdesc="Animated wallpaper manager for Wayland and Hyprland"
+pkgdesc="Animated wallpaper engine for Wayland"
 arch=('x86_64')
-url="https://github.com/TON_COMPTE/rustwall"
-
-# À adapter à la licence réellement présente dans le dépôt.
+url="https://github.com/benzwd/livescape"
 license=('MIT')
-
 depends=(
-  'wayland'
-  'wayland-protocols'
-  'libxkbcommon'
+  'ffmpeg'
   'fontconfig'
   'freetype2'
-  'ffmpeg'
+  'gcc-libs'
+  'glibc'
+  'libglvnd'
+  'libxcb'
+  'libxkbcommon'
   'vulkan-icd-loader'
+  'wayland'
 )
-
 makedepends=(
-  'rust'
-  'cargo'
   'clang'
   'pkgconf'
+  'rust'
 )
-
 optdepends=(
-  'nvidia-utils: NVIDIA CUDA acceleration'
+  'nvidia-utils: CUDA hardware decoding and zero-copy video transfers'
 )
-
-install=rustwall.install
-
-source=(
-  "$pkgname-$pkgver.tar.gz::https://github.com/benzwd/rustwall/archive/refs/tags/v$pkgver.tar.gz"
-)
-
-# À remplacer par le SHA256 réel de l'archive.
+# GCC LTO objects from C dependencies (tree-sitter) cannot be read by rust-lld.
+options=('!lto')
+install=livescape.install
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# Run `updpkgsums` once the v$pkgver tag is pushed.
 sha256sums=('SKIP')
 
+prepare() {
+  cd "$pkgname-$pkgver"
+
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
 build() {
-  cd "$srcdir/$pkgname-$pkgver"
+  cd "$pkgname-$pkgver"
 
-  export CARGO_HOME="$srcdir/cargo-home"
-  export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
-
-  cargo build \
-    --release \
-    --locked \
-    --offline \
-    --features gui
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release --features gui
 }
 
 check() {
-  cd "$srcdir/$pkgname-$pkgver"
+  cd "$pkgname-$pkgver"
 
-  cargo test \
-    --release \
-    --locked \
-    --offline \
-    --features gui
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen --release --features gui
 }
 
 package() {
-  cd "$srcdir/$pkgname-$pkgver"
+  cd "$pkgname-$pkgver"
 
-  install -Dm755 target/release/rustwall \
-    "$pkgdir/usr/bin/rustwall"
+  install -Dm755 target/release/livescape "$pkgdir/usr/bin/livescape"
 
-  install -Dm644 packaging/arch/rustwall.service \
-    "$pkgdir/usr/lib/systemd/user/rustwall.service"
+  install -Dm644 packaging/arch/livescape.service \
+    "$pkgdir/usr/lib/systemd/user/livescape.service"
+  install -Dm644 packaging/arch/livescape.desktop \
+    "$pkgdir/usr/share/applications/livescape.desktop"
+  install -Dm644 packaging/arch/livescape.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/livescape.svg"
 
-  install -Dm644 packaging/arch/rustwall.desktop \
-    "$pkgdir/usr/share/applications/rustwall.desktop"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 
-  install -Dm644 packaging/arch/rustwall.svg \
-    "$pkgdir/usr/share/icons/hicolor/scalable/apps/rustwall.svg"
-
-  install -Dm644 assets/catalog.toml \
-    "$pkgdir/usr/share/rustwall/catalog.toml"
-
+  # The built-in wallpapers are not versioned: only ship the catalog
+  # together with the files it references.
   if [[ -d assets/wallpapers ]]; then
-    install -d "$pkgdir/usr/share/rustwall/wallpapers"
-    cp -a assets/wallpapers/. \
-      "$pkgdir/usr/share/rustwall/wallpapers/"
+    install -Dm644 assets/catalog.toml "$pkgdir/usr/share/livescape/catalog.toml"
+    install -d "$pkgdir/usr/share/livescape/wallpapers"
+    cp -a assets/wallpapers/. "$pkgdir/usr/share/livescape/wallpapers/"
   fi
 }

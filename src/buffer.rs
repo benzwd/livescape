@@ -42,7 +42,7 @@ pub(crate) fn init_buffers(
     let buffer_size = stride * height;
     let pool_size = buffer_size * 2;
 
-    let fd = memfd_create("rustwall-buffer", MemfdFlags::CLOEXEC)?;
+    let fd = memfd_create("livescape-buffer", MemfdFlags::CLOEXEC)?;
 
     let file = File::from(fd);
 

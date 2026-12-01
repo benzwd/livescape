@@ -1,9 +1,0 @@
-post_install() {
-  echo "Rustwall installed."
-  echo "Start the daemon with:"
-  echo "systemctl --user enable --now rustwall.service"
-}
-
-post_upgrade() {
-  echo "Rustwall upgraded."
-}

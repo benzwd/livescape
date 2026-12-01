@@ -137,7 +137,7 @@ impl SourceLoader {
         let worker_stop = Arc::clone(&stop);
 
         let thread = thread::Builder::new()
-            .name("rustwall-loader".into())
+            .name("livescape-loader".into())
             .spawn(move || {
                 loader_loop(request_rx, result_tx, worker_stop, wakeup);
             })?;
@@ -212,7 +212,7 @@ mod tests {
             .submit(LoadRequest {
                 id: 42,
 
-                path: PathBuf::from("/nonexistent/rustwall-test.mp4"),
+                path: PathBuf::from("/nonexistent/livescape-test.mp4"),
 
                 config: test_config(),
 
@@ -241,7 +241,7 @@ mod tests {
                 .submit(LoadRequest {
                     id,
 
-                    path: PathBuf::from("/nonexistent/rustwall-test.png"),
+                    path: PathBuf::from("/nonexistent/livescape-test.png"),
 
                     config: test_config(),
 
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn loader_prepares_image() {
         let directory =
-            std::env::temp_dir().join(format!("rustwall-loader-test-{}", std::process::id(),));
+            std::env::temp_dir().join(format!("livescape-loader-test-{}", std::process::id(),));
 
         std::fs::create_dir_all(&directory).unwrap();
 
@@ -388,7 +388,7 @@ mod tests {
             .submit(LoadRequest {
                 id: 42,
 
-                path: PathBuf::from("/nonexistent/rustwall-test.mp4"),
+                path: PathBuf::from("/nonexistent/livescape-test.mp4"),
 
                 config: test_config(),
 
@@ -424,7 +424,7 @@ mod tests {
             .submit(LoadRequest {
                 id: 42,
 
-                path: PathBuf::from("/nonexistent/rustwall-test.mp4"),
+                path: PathBuf::from("/nonexistent/livescape-test.mp4"),
 
                 target: target.clone(),
 

@@ -1,6 +1,6 @@
 use gpui::{Context, div, prelude::*, px};
 
-use super::{app::RustwallApp, import::ImportState, page::Page};
+use super::{app::LivescapeApp, import::ImportState, page::Page};
 use gpui_component::{
     ActiveTheme, Disableable, IconName, StyledExt,
     button::{Button, ButtonVariants},
@@ -9,7 +9,7 @@ use gpui_component::{
 pub(crate) fn render(
     page: Page,
     import_state: ImportState,
-    cx: &mut Context<RustwallApp>,
+    cx: &mut Context<LivescapeApp>,
 ) -> impl IntoElement {
     div()
         .w_full()

@@ -1,7 +1,14 @@
 [package]
-name = "rustwall"
+name = "livescape"
 version = "0.1.0"
 edition = "2024"
+description = "Animated wallpaper engine for Wayland"
+license = "MIT"
+repository = "https://github.com/benzwd/livescape"
+readme = "README.md"
+keywords = ["wayland", "wallpaper", "hyprland", "video", "egl"]
+categories = ["command-line-utilities", "multimedia::video"]
+publish = false
 
 [dependencies]
 calloop = { version = "0.14.5", features = ["signals"] }

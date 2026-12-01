@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Livescape
+Comment=Animated wallpaper manager for Wayland
+Exec=livescape gui
+Icon=livescape
+Terminal=false
+Type=Application
+Categories=Utility;Settings;
+StartupNotify=true

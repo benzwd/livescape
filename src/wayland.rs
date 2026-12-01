@@ -57,7 +57,7 @@ fn init_surface(
         &surface,
         Some(output),
         Layer::Background,
-        String::from("rustwall"),
+        String::from("livescape"),
         qhandle,
         wallpaper.id,
     );

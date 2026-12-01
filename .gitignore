@@ -1,5 +1,9 @@
 /target
 
+# Only the patched xattr crate is versioned (see [patch.crates-io] in Cargo.toml).
+/vendor/*
+!/vendor/xattr/
+
 /assets/tests/
 /assets/wallpapers/
 /assets/test.mp4

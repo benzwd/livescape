@@ -1,0 +1,15 @@
+[Unit]
+Description=Livescape wallpaper daemon
+Documentation=https://github.com/benzwd/livescape
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/livescape daemon
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

@@ -46,7 +46,7 @@ impl DecodeWorker {
 
         let worker_stop = Arc::clone(&stop);
         let handle = thread::Builder::new()
-            .name(String::from("rustwall-decoder"))
+            .name(String::from("livescape-decoder"))
             .spawn(move || {
                 let result = decode_loop(path, looping, &sender, &worker_stop, hwdec, transfer);
 

@@ -330,7 +330,8 @@ mod tests {
     #[test]
     #[ignore = "requires a local video file"]
     fn import_real_video() {
-        let source = std::env::var_os("RUSTWALL_TEST_VIDEO").expect("Missing RUSTWALL_TEST_VIDEO");
+        let source =
+            std::env::var_os("LIVESCAPE_TEST_VIDEO").expect("Missing LIVESCAPE_TEST_VIDEO");
 
         let directory = tempfile::tempdir().unwrap();
 
