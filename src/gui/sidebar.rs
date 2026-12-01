@@ -3,11 +3,11 @@ use gpui::{Context, div, prelude::*, px};
 use super::connection::ConnectionState;
 use gpui::rgb;
 use gpui_component::{
-    ActiveTheme, StyledExt,
+    ActiveTheme, Icon, StyledExt,
     button::{Button, ButtonVariants},
 };
 
-use super::{app::LivescapeApp, page::Page};
+use super::{app::LivescapeApp, assets, page::Page};
 
 pub(crate) fn render(
     active_page: Page,
@@ -58,8 +58,12 @@ fn render_brand(cx: &mut Context<LivescapeApp>) -> impl IntoElement {
                 .flex()
                 .items_center()
                 .justify_center()
-                .font_semibold()
-                .child("R"),
+                .child(
+                    Icon::empty()
+                        .path(assets::LOGO)
+                        .size(px(20.0))
+                        .text_color(cx.theme().primary_foreground),
+                ),
         )
         .child(
             div()

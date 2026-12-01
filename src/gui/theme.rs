@@ -9,10 +9,10 @@ pub(crate) fn init(cx: &mut App) {
     theme.colors.background = rgb(0x18181b).into();
     theme.colors.foreground = rgb(0xf4f4f5).into();
 
-    theme.colors.primary = rgb(0x7c3aed).into();
+    theme.colors.primary = rgb(0xea580c).into();
     theme.colors.primary_foreground = rgb(0xffffff).into();
-    theme.colors.primary_hover = rgb(0x8b5cf6).into();
-    theme.colors.primary_active = rgb(0x6d28d9).into();
+    theme.colors.primary_hover = rgb(0xf97316).into();
+    theme.colors.primary_active = rgb(0xc2410c).into();
 
     theme.colors.secondary = rgb(0x27272a).into();
     theme.colors.secondary_foreground = rgb(0xf4f4f5).into();

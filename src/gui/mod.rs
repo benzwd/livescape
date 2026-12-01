@@ -1,6 +1,7 @@
 mod active_wallpapers;
 mod app;
 mod apply;
+mod assets;
 mod connection;
 mod displays;
 mod gallery;
@@ -18,7 +19,6 @@ use std::path::Path;
 use gpui::{App, AppContext, Application, Bounds, WindowBounds, WindowOptions, px, size};
 
 use gpui_component::Root;
-use gpui_component_assets::Assets;
 
 use app::LivescapeApp;
 
@@ -40,7 +40,7 @@ pub(crate) fn run() -> AppResult<()> {
     println!("Loaded {} wallpapers", library.len());
 
     Application::new()
-        .with_assets(Assets)
+        .with_assets(assets::Assets)
         .run(move |cx: &mut App| {
             gpui_component::init(cx);
 
