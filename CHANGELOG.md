@@ -6,6 +6,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-01
+
+### Changed
+
+- The GUI accent color is now orange, and the sidebar shows the Livescape
+  logo; the application icon was recolored to match.
+
+### Fixed
+
+- Importing a wallpaper that is already in the personal library no longer
+  creates a duplicate copy.
+- The GUI window now has a title and the `livescape` app ID, so
+  compositors and taskbars can identify it.
+
 ## [0.1.0] - 2026-12-01
 
 First public release.
@@ -33,5 +47,6 @@ First public release.
 - A video wallpaper is not always restored after a display is reconnected.
 - The GUI's Displays and Settings pages are not implemented yet.
 
-[Unreleased]: https://github.com/benzwd/livescape/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/benzwd/livescape/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/benzwd/livescape/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/benzwd/livescape/releases/tag/v0.1.0

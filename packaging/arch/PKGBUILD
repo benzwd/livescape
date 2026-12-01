@@ -1,7 +1,7 @@
 # Maintainer: ben <benzwd59@gmail.com>
 
 pkgname=livescape
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="Animated wallpaper engine for Wayland"
 arch=('x86_64')

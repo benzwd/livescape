@@ -1,6 +1,6 @@
 [package]
 name = "livescape"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Animated wallpaper engine for Wayland"
 license = "MIT"
