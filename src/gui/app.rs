@@ -176,11 +176,17 @@ impl LivescapeApp {
 
                         println!("Imported wallpaper: {}", path.display(),);
 
-                        this.library.insert(entry);
+                        let added = this.library.insert(entry);
                         this.selected_wallpaper = Some(path);
                         this.active_page = Page::Personal;
 
-                        super::notification::success(format!("{name} was imported"), window, cx);
+                        let message = if added {
+                            format!("{name} was imported")
+                        } else {
+                            format!("{name} is already in your library")
+                        };
+
+                        super::notification::success(message, window, cx);
                     }
 
                     Err(error) => {

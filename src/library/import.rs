@@ -1,5 +1,6 @@
 use std::{
     fs,
+    io::{BufReader, Read},
     path::{Path, PathBuf},
 };
 
@@ -22,6 +23,10 @@ pub(crate) fn import_wallpaper(paths: &AppPaths, source: &Path) -> AppResult<Lib
     let catalog_path = paths.library_file();
 
     let mut catalog = load_personal_catalog(&catalog_path)?;
+
+    if let Some(existing) = find_existing(&catalog, &paths.data_dir, &source_entry.path)? {
+        return Ok(existing);
+    }
 
     let destination = available_destination(&paths.wallpapers_dir(), &source_entry.path)?;
 
@@ -54,6 +59,52 @@ pub(crate) fn import_wallpaper(paths: &AppPaths, source: &Path) -> AppResult<Lib
     }
 
     Ok(entry)
+}
+
+/// Returns the personal wallpaper whose content is identical to `source`, if any.
+fn find_existing(catalog: &Catalog, root: &Path, source: &Path) -> AppResult<Option<LibraryEntry>> {
+    for item in &catalog.wallpapers {
+        let candidate = root.join(&item.file);
+
+        // Entries whose file is missing or unreadable cannot be duplicates.
+        let Ok(true) = same_content(source, &candidate) else {
+            continue;
+        };
+
+        let mut entry = LibraryEntry::from_path(&candidate)?;
+
+        entry.name = item.name.clone();
+
+        return Ok(Some(entry));
+    }
+
+    Ok(None)
+}
+
+fn same_content(a: &Path, b: &Path) -> std::io::Result<bool> {
+    if fs::metadata(a)?.len() != fs::metadata(b)?.len() {
+        return Ok(false);
+    }
+
+    let mut a = BufReader::new(fs::File::open(a)?);
+    let mut b = BufReader::new(fs::File::open(b)?);
+
+    let mut buffer_a = vec![0; 64 * 1024];
+    let mut buffer_b = vec![0; 64 * 1024];
+
+    loop {
+        let read = a.read(&mut buffer_a)?;
+
+        if read == 0 {
+            return Ok(true);
+        }
+
+        b.read_exact(&mut buffer_b[..read])?;
+
+        if buffer_a[..read] != buffer_b[..read] {
+            return Ok(false);
+        }
+    }
 }
 
 fn load_personal_catalog(path: &Path) -> AppResult<Catalog> {

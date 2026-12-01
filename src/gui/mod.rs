@@ -16,7 +16,9 @@ mod theme;
 
 use std::path::Path;
 
-use gpui::{App, AppContext, Application, Bounds, WindowBounds, WindowOptions, px, size};
+use gpui::{
+    App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size,
+};
 
 use gpui_component::Root;
 
@@ -51,9 +53,18 @@ pub(crate) fn run() -> AppResult<()> {
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("Livescape".into()),
+                        ..Default::default()
+                    }),
+                    // Matches livescape.desktop so desktops can find the icon.
+                    app_id: Some("livescape".into()),
                     ..Default::default()
                 },
                 move |window, cx| {
+                    // gpui's Wayland backend ignores TitlebarOptions::title.
+                    window.set_window_title("Livescape");
+
                     let view = cx.new(|cx| {
                         let mut app = LivescapeApp::new(library, paths);
 

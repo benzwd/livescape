@@ -251,6 +251,57 @@ mod tests {
     }
 
     #[test]
+    fn importing_same_file_twice_reuses_existing_wallpaper() {
+        let directory = tempfile::tempdir().unwrap();
+
+        let paths = test_paths(directory.path());
+
+        let source = directory.path().join("bg.png");
+
+        create_test_image(&source);
+
+        let mut library = Library::new();
+
+        let first = library.import(&paths, &source).unwrap();
+        let second = library.import(&paths, &source).unwrap();
+
+        assert_eq!(first.path, second.path);
+        assert_eq!(library.len(), 1);
+
+        let catalog = catalog::Catalog::load(&paths.library_file()).unwrap();
+
+        assert_eq!(catalog.wallpapers.len(), 1);
+        assert_eq!(fs::read_dir(paths.wallpapers_dir()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn importing_different_file_with_same_name_keeps_both() {
+        let directory = tempfile::tempdir().unwrap();
+
+        let paths = test_paths(directory.path());
+
+        let first_source = directory.path().join("a").join("bg.png");
+        let second_source = directory.path().join("b").join("bg.png");
+
+        fs::create_dir_all(first_source.parent().unwrap()).unwrap();
+        fs::create_dir_all(second_source.parent().unwrap()).unwrap();
+
+        create_test_image(&first_source);
+
+        image::RgbImage::from_pixel(640, 360, image::Rgb([200, 100, 20]))
+            .save(&second_source)
+            .unwrap();
+
+        let mut library = Library::new();
+
+        let first = library.import(&paths, &first_source).unwrap();
+        let second = library.import(&paths, &second_source).unwrap();
+
+        assert_ne!(first.path, second.path);
+        assert_eq!(library.len(), 2);
+    }
+
+    #[test]
     fn imported_wallpaper_survives_restart() {
         let directory = tempfile::tempdir().unwrap();
 
